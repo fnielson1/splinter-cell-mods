@@ -4,6 +4,7 @@ use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::WindowsProgramming::{
     GetPrivateProfileIntW, GetPrivateProfileStringW, WritePrivateProfileStringW,
 };
@@ -102,7 +103,13 @@ pub fn log(message: &str) {
         return;
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path) {
+        let mut t = unsafe { std::mem::zeroed() };
+        unsafe { GetLocalTime(&mut t) };
+        let line = format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}  {message}\r\n",
+            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+        );
         // one write per line, so two copies of the game do not interleave mid-line
-        let _ = f.write_all(format!("{message}\r\n").as_bytes());
+        let _ = f.write_all(line.as_bytes());
     }
 }

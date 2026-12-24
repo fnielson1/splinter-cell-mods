@@ -60,6 +60,9 @@ struct Viewport { x: u32, y: u32, w: u32, h: u32, min_z: f32, max_z: f32 }
 #[derive(Clone, Copy, Default)]
 struct Rect { x1: i32, y1: i32, x2: i32, y2: i32 }
 
+/// Frames the game has presented, so the worker thread can tell when it stops.
+pub static FRAMES: AtomicU32 = AtomicU32::new(0);
+
 /// Entry of a COM object's vtable.
 unsafe fn method(object: *mut c_void, index: usize) -> *mut usize {
     (*(object as *const *mut usize)).add(index)
@@ -125,6 +128,7 @@ unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kin
 }
 
 unsafe extern "system" fn hook_present(device: *mut c_void, src: Ptr, dst: Ptr, window: Ptr, dirty: Ptr) -> i32 {
+    FRAMES.fetch_add(1, Relaxed);
     static LOGGED: AtomicBool = AtomicBool::new(false);
     if !LOGGED.swap(true, Relaxed) {
         log(&format!("drawing, back buffer {}x{}", SCREEN_W.load(Relaxed), SCREEN_H.load(Relaxed)));
