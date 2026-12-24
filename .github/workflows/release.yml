@@ -23,7 +23,9 @@ jobs:
         shell: pwsh
         run: ./build.ps1
 
+      # Manual runs only: tag runs publish to the release, which needs no artifact storage.
       - uses: actions/upload-artifact@v7
+        if: github.ref_type != 'tag'
         with:
           name: splinter-cell-mods
           path: dist/splinter-cell-mods.zip
