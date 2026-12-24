@@ -24,6 +24,7 @@ const SPARE: u32 = 32;
 const LABEL_TYPE: u32 = 8;
 const SLIDER_TYPE: u32 = 12;
 const LINE_TYPE: u32 = 5;
+const CHECKBOX_TYPE: u32 = 3;
 const LIST_TYPE: u32 = 10;
 
 /// The separator above the sensitivity slider, and the one after it. They have
@@ -37,6 +38,9 @@ const LINE_ABOVE_NEXT: u32 = 0xd9e4_ee19;
 const SCROLLBAR: u32 = 0x5e44_713f;
 const TRACK: u32 = 0xd12d_56a5;
 const SHORT_TRACK: &str = "P_MenuSensitivityTrack";
+
+/// The "invert mouse" checkbox below the sliders, also nameless.
+const CHECKBOX: u32 = 0xa641_4017;
 
 /// How far the original slider moves up.
 const SHIFT: u16 = 55;
@@ -85,6 +89,13 @@ fn replace(data: &mut Vec<u8>, old: &[u8], new: &[u8]) -> Option<()> {
             None => return Some(()),
         }
     }
+}
+
+/// Where the arrow keys go from a widget: it ends with the widgets above and
+/// below it, each a 1 followed by the name hash.
+fn relink(record: &mut Vec<u8>, from: u32, to: u32) -> Option<()> {
+    let link = |id: u32| [&[1][..], &id.to_le_bytes()].concat();
+    replace(record, &link(from), &link(to))
 }
 
 /// Moves a widget up, given its coordinates and which of them are vertical.
@@ -186,18 +197,35 @@ pub fn add_slider(file: &[u8]) -> Option<Vec<u8>> {
     let mut new_label = renamed(old_label, LABEL);
     replace(&mut new_label, &text("_MOUSE SENSITIVITY_"), &text("MOUSE MENU SENSITIVITY"))?;
 
+    // the arrow keys go from the original slider to the new one to the checkbox
+    let list = crc32("Lst_ControlItemA");
+    let (original, added) = (crc32("S_Sensitivity"), crc32(SLIDER));
+    let mut moved_slider = move_up(old_slider, &[56, 345], &[1])?;
+    relink(&mut moved_slider, CHECKBOX, added)?;
+    let mut new_slider = renamed(old_slider, SLIDER);
+    relink(&mut new_slider, list, original)?;
+    let checkbox = end + widget(&page[end..], CHECKBOX_TYPE, CHECKBOX)?;
+    let mut rest = page[end..checkbox].to_vec();
+    // the checkbox's own link up is the first one after it starts
+    let up = [&[1][..], &original.to_le_bytes()].concat();
+    let at = checkbox + find(&page[checkbox..], &up)?;
+    rest.extend(&page[checkbox..at]);
+    rest.push(1);
+    rest.extend(added.to_le_bytes());
+    rest.extend(&page[at + up.len()..]);
+
     let mut out = [
         &page[..line],
         &move_up(old_line, &[53, 588, 315, 316], &[2, 3])?,
         &renamed(old_line, LINE),
         &middle,
         &move_up(old_label, &[56, 347, 319, 339], &[2, 3])?,
-        &move_up(old_slider, &[56, 345], &[1])?,
+        &moved_slider,
         &move_up(old_value, &[564, 584, 342, 362], &[2, 3])?,
         &new_label,
-        &renamed(old_slider, SLIDER),
+        &new_slider,
         &renamed(old_value, VALUE),
-        &page[end..],
+        &rest,
     ]
     .concat();
 
@@ -218,6 +246,10 @@ mod tests {
         [&kind.to_le_bytes()[..], &id.to_le_bytes(), body].concat()
     }
 
+    fn links(ids: &[u32]) -> Vec<u8> {
+        ids.iter().flat_map(|id| [&[1][..], &id.to_le_bytes()].concat()).collect()
+    }
+
     /// A page with just the parts that are read, not the game's own data.
     fn page() -> Vec<u8> {
         // the pool sizes and the two numbers after them
@@ -234,9 +266,11 @@ mod tests {
         }
         let title = [words(&[56, 347, 319, 339]), text("_MOUSE SENSITIVITY_")].concat();
         page.extend(record(LABEL_TYPE, crc32("L_SensitivityMouse"), &title));
-        page.extend(record(SLIDER_TYPE, crc32("S_Sensitivity"), &words(&[56, 345])));
+        let around = links(&[crc32("Lst_ControlItemA"), CHECKBOX]);
+        page.extend(record(SLIDER_TYPE, crc32("S_Sensitivity"), &[words(&[56, 345]), around].concat()));
         page.extend(record(LABEL_TYPE, crc32("L_SensitivityValue"), &words(&[564, 584, 342, 362])));
         page.extend(record(LABEL_TYPE, crc32("L_InvertMouse"), &[]));
+        page.extend(record(CHECKBOX_TYPE, CHECKBOX, &links(&[crc32("S_Sensitivity"), 7])));
         page.extend([1, TRACK, 10, 0, 1].map(u32::to_le_bytes).concat());
         page.extend(words(&[0xFFFF, 14, 0, 188]));
         page.extend([4, 0, 10, 0].map(u32::to_le_bytes).concat());
@@ -268,6 +302,19 @@ mod tests {
             let list = widget(&out, LIST_TYPE, crc32(name)).unwrap();
             assert_eq!(out[list + 8 + 10], ROWS);
         }
+    }
+
+    #[test]
+    fn puts_the_slider_in_the_arrow_key_order() {
+        let out = add_slider(&page()).unwrap();
+        let after = |kind, id, skip: usize, count: usize| {
+            let at = widget(&out, kind, id).unwrap() + 8 + skip;
+            out[at..at + count * 5].to_vec()
+        };
+        let (original, added) = (crc32("S_Sensitivity"), crc32(SLIDER));
+        assert_eq!(after(SLIDER_TYPE, original, 4, 2), links(&[crc32("Lst_ControlItemA"), added]));
+        assert_eq!(after(SLIDER_TYPE, added, 4, 2), links(&[original, CHECKBOX]));
+        assert_eq!(after(CHECKBOX_TYPE, CHECKBOX, 0, 2), links(&[added, 7]));
     }
 
     #[test]
