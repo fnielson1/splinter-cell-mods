@@ -1,33 +1,36 @@
-//! Typing the host's address in game: F9, digits and dots, then Enter.
+//! The hotkey (F10): shows or hides the box, and in co-op menus opens the field
+//! for the host's address.
 //!
 //! Keys are read with GetAsyncKeyState, and hidden from the game while typing by
 //! hooking both ways it can receive them: window messages and DirectInput.
 
 use crate::hook::{create_hook_at, join_ip, set_join_ip};
-use crate::settings::log;
-use crate::{lock, IN_MISSION};
+use crate::settings::{self, log};
+use crate::{lock, visible, IN_MISSION, OVERRIDE};
 use std::ffi::c_void;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_KEYFIRST, WM_KEYLAST};
 
-const F9: i32 = 0x78;
 const BACKSPACE: i32 = 0x08;
 const ENTER: i32 = 0x0D;
 const ESCAPE: i32 = 0x1B;
 
 struct Entry {
     typing: Option<String>,
+    /// The field still holds the saved address, which typing replaces.
+    prefilled: bool,
+    in_mission: bool,
     was_down: [bool; 256],
     released: Option<Instant>,
 }
 
-static ENTRY: Mutex<Entry> = Mutex::new(Entry { typing: None, was_down: [false; 256], released: None });
-/// True from F9 until shortly after the keys that ended the entry are released,
+static ENTRY: Mutex<Entry> = Mutex::new(Entry { typing: None, prefilled: false, in_mission: false, was_down: [false; 256], released: None });
+/// True from opening the field until shortly after the keys that ended the entry are released,
 /// so the game never sees the Enter or Escape. Versus acts on the release, which
 /// can reach it after the key is already up.
 static BLOCK: AtomicBool = AtomicBool::new(false);
@@ -38,14 +41,31 @@ pub fn typing() -> bool {
     lock(&ENTRY).typing.is_some()
 }
 
+/// Joining by address only works in co-op, from the menus.
+fn can_join() -> bool {
+    static VERSUS: OnceLock<bool> = OnceLock::new();
+    let versus = *VERSUS.get_or_init(|| {
+        std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().to_lowercase().contains("scct_versus"))
+    });
+    !versus && !IN_MISSION.load(Relaxed)
+}
+
+fn key_name() -> String {
+    match settings::get().hotkey {
+        key @ 0x70..=0x87 => format!("F{}", key - 0x6F),
+        _ => "Hotkey".into(),
+    }
+}
+
 /// Lines to add under the overlay.
 pub fn prompt() -> Vec<String> {
+    let key = key_name();
     match &lock(&ENTRY).typing {
-        Some(text) => vec![format!("TYPE HOST IP: {text}_"), "  Enter = OK   Esc = cancel".into()],
-        None if IN_MISSION.load(Relaxed) => Vec::new(),
+        Some(text) => vec![format!("TYPE HOST IP: {text}_"), format!("  Enter = OK   Esc = cancel   {key} = hide")],
+        None if !can_join() => Vec::new(),
         None => match join_ip() {
-            Some(ip) => vec![format!("JOINING VIA {ip}  (F9 to change)")],
-            None => vec!["F9 = type a host's IP".into()],
+            Some(ip) => vec![format!("JOINING VIA {ip}  ({key} to change)")],
+            None => vec![format!("{key} = type a host's IP")],
         },
     }
 }
@@ -61,10 +81,13 @@ fn character(key: i32) -> Option<char> {
 
 /// Called once per frame. `focused` says whether the game has the keyboard.
 pub fn poll(focused: bool) {
-    let mut entry = lock(&ENTRY);
+    let hotkey = settings::get().hotkey & 0xFF;
+    let shown = visible(); // before locking: it asks whether the field is open
+    let mut guard = lock(&ENTRY);
+    let entry = &mut *guard; // so that its fields can be borrowed separately
     let mut pressed = Vec::new();
     let mut any_down = false;
-    for key in [F9, BACKSPACE, ENTER, ESCAPE, 0xBE, 0x6E].into_iter().chain(0x30..=0x39).chain(0x60..=0x69) {
+    for key in [hotkey, BACKSPACE, ENTER, ESCAPE, 0xBE, 0x6E].into_iter().chain(0x30..=0x39).chain(0x60..=0x69) {
         let down = unsafe { GetAsyncKeyState(key) } < 0;
         any_down |= down;
         if down && !entry.was_down[key as usize] && focused {
@@ -72,17 +95,40 @@ pub fn poll(focused: bool) {
         }
         entry.was_down[key as usize] = down;
     }
+    // a starting mission closes the field and hides the box again by itself
+    let in_mission = IN_MISSION.load(Relaxed);
+    if in_mission && !entry.in_mission {
+        entry.typing = None;
+        OVERRIDE.store(-1, Relaxed);
+        REVISION.fetch_add(1, Relaxed);
+    }
+    entry.in_mission = in_mission;
     for key in pressed {
+        let prefilled = entry.prefilled;
         match entry.typing.as_mut() {
-            None if key == F9 && !IN_MISSION.load(Relaxed) => {
-                entry.typing = Some(String::new());
+            None if key != hotkey => continue,
+            None if can_join() => {
+                let saved = join_ip().map(|ip| ip.to_string()).unwrap_or_default();
+                entry.prefilled = !saved.is_empty();
+                entry.typing = Some(saved);
+                OVERRIDE.store(1, Relaxed);
                 BLOCK.store(true, Relaxed);
             }
-            None => continue,
+            // nothing to type here, so one press flips what is on screen
+            None => OVERRIDE.store(if shown { 0 } else { 1 }, Relaxed),
+            Some(_) if key == hotkey => {
+                entry.typing = None;
+                OVERRIDE.store(0, Relaxed);
+            }
             Some(text) => match key {
-                ESCAPE | F9 => entry.typing = None,
+                ESCAPE => entry.typing = None,
                 BACKSPACE => {
-                    text.pop();
+                    if prefilled {
+                        text.clear();
+                        entry.prefilled = false;
+                    } else {
+                        text.pop();
+                    }
                 }
                 ENTER => {
                     // an empty entry clears the address; an incomplete one stays open
@@ -97,6 +143,10 @@ pub fn poll(focused: bool) {
                 }
                 _ => {
                     if let Some(c) = character(key) {
+                        if prefilled {
+                            text.clear();
+                            entry.prefilled = false;
+                        }
                         if text.len() < 15 {
                             text.push(c);
                         }

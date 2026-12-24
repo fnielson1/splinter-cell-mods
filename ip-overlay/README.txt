@@ -4,9 +4,10 @@ Shows your IP addresses (top-right) while you host or join a game, plus the
 address you are connecting / connected to. F10 shows or hides it.
 
 Joining by IP address (co-op):
-  1. In a menu, press F9, type the host's address and press Enter.
+  1. In a menu, press F10, type the host's address and press Enter.
+     (Esc cancels. F10 again hides the box.)
   2. Choose Join Game. The host appears in the normal Games List.
-  The address is remembered. To clear it, press F9 and then Enter.
+  The address is remembered. To clear it, press F10, Backspace, then Enter.
   Only the person joining needs the mod for this.
 
 Files added to the game (delete them to uninstall):

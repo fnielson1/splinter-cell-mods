@@ -3,8 +3,8 @@
 //! Drawing uses only Clear() with a list of rectangles, so it needs no textures,
 //! fonts or render states on the game's device.
 
-use crate::settings::{self, log, wide};
-use crate::{input, lock, visible, DISPLAY, OVERRIDE};
+use crate::settings::{log, wide};
+use crate::{input, lock, visible, DISPLAY};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -14,7 +14,6 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READWRITE};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Where the two Direct3D versions differ: names and vtable positions.
@@ -220,14 +219,8 @@ unsafe fn build_rects(lines: &[String], screen_w: i32, screen_h: i32, frame: &mu
 }
 
 unsafe fn draw(api: &D3d, device: *mut c_void) {
-    static KEY_WAS_DOWN: AtomicBool = AtomicBool::new(false);
-    let key_down = GetAsyncKeyState(settings::get().hotkey) < 0;
     let mut owner = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-    if !KEY_WAS_DOWN.swap(key_down, Relaxed) && key_down && owner == GetCurrentProcessId() {
-        // one press always flips what is on screen
-        OVERRIDE.store(if visible() { 0 } else { 1 }, Relaxed);
-    }
     input::poll(owner == GetCurrentProcessId());
     if !visible() {
         return;
