@@ -1,0 +1,6 @@
+# The game is 32-bit. Linking the C runtime statically means players need no redistributable.
+[build]
+target = "i686-pc-windows-msvc"
+
+[target.i686-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

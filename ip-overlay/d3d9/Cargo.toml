@@ -1,0 +1,11 @@
+[package]
+name = "ip-overlay-d3d9"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "d3d9"
+crate-type = ["cdylib"]
+
+[dependencies]
+ip-overlay-core = { path = "../core" }
