@@ -4,7 +4,7 @@
 //! fonts or render states on the game's device.
 
 use crate::settings::{self, log, wide};
-use crate::{lock, visible, DISPLAY, OVERRIDE};
+use crate::{input, lock, visible, DISPLAY, OVERRIDE};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -147,7 +147,7 @@ unsafe extern "system" fn hook_reset(device: *mut c_void, params: *mut u32) -> i
 }
 
 struct Frame {
-    built: Option<(u32, u32, u32)>, // display version and screen size
+    built: Option<(u32, u32, bool, u32, u32)>, // what the rectangles were made from
     background: Rect,
     text: Vec<Rect>,
 }
@@ -228,6 +228,7 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
         // one press always flips what is on screen
         OVERRIDE.store(if visible() { 0 } else { 1 }, Relaxed);
     }
+    input::poll(owner == GetCurrentProcessId());
     if !visible() {
         return;
     }
@@ -236,10 +237,14 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
     let mut frame = lock(&FRAME);
     {
         let display = lock(&DISPLAY);
-        let wanted = Some((display.version, screen_w, screen_h));
+        let revision = input::REVISION.load(Relaxed);
+        let in_mission = crate::IN_MISSION.load(Relaxed);
+        let wanted = Some((display.version, revision, in_mission, screen_w, screen_h));
         if frame.built != wanted {
             frame.built = wanted;
-            build_rects(&display.lines, screen_w as i32, screen_h as i32, &mut frame);
+            let mut lines = display.lines.clone();
+            lines.extend(input::prompt());
+            build_rects(&lines, screen_w as i32, screen_h as i32, &mut frame);
         }
     }
     if frame.text.is_empty() {

@@ -6,6 +6,7 @@
 mod draw;
 mod hook;
 mod info;
+mod input;
 mod settings;
 
 pub use draw::{create_d3d, D3d, D3D8, D3D9};
@@ -36,6 +37,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn visible() -> bool {
     let s = settings::get();
+    if input::typing() {
+        return true;
+    }
     match OVERRIDE.load(Relaxed) {
         0 => false,
         1 => true,

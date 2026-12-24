@@ -4,7 +4,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 
 | Mod | What it does |
 |---|---|
-| [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining |
+| [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
 
 ## Build
 

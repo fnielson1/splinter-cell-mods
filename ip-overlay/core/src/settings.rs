@@ -5,7 +5,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use windows_sys::Win32::System::WindowsProgramming::{
-    GetPrivateProfileIntW, GetPrivateProfileStringW,
+    GetPrivateProfileIntW, GetPrivateProfileStringW, WritePrivateProfileStringW,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -20,7 +20,10 @@ pub struct Settings {
     pub public_ip: bool,
     pub hotkey: i32,
     pub hide_in_mission: bool,
+    /// Where to send the game's search for hosts, in addition to the broadcast.
+    pub join_ip: Option<std::net::Ipv4Addr>,
     log_file: PathBuf,
+    ini_file: Vec<u16>,
 }
 
 static SETTINGS: OnceLock<Settings> = OnceLock::new();
@@ -52,13 +55,32 @@ pub fn load(dir: PathBuf) {
         "hidden" => Show::Hidden,
         _ => Show::Auto,
     };
+    let mut join = [0u16; 64];
+    let len = unsafe {
+        GetPrivateProfileStringW(section.as_ptr(), wide("JoinIP").as_ptr(), wide("").as_ptr(), join.as_mut_ptr(), join.len() as u32, ini.as_ptr())
+    };
+    let join_ip = String::from_utf16_lossy(&join[..len as usize]).trim().parse().ok();
     let _ = SETTINGS.set(Settings {
+        join_ip,
         show,
         public_ip: number("PublicIP", 0) != 0,
         hotkey: number("Hotkey", F10),
         hide_in_mission: number("HideInMission", 1) != 0,
         log_file: dir.join("ipoverlay.log"),
+        ini_file: ini.clone(),
     });
+}
+
+/// Remembers the typed address for the next start.
+pub fn save_join_ip(ip: Option<std::net::Ipv4Addr>) {
+    let ini = &get().ini_file;
+    if ini.is_empty() {
+        return;
+    }
+    let value = wide(ip.map_or_else(String::new, |ip| ip.to_string()));
+    unsafe {
+        WritePrivateProfileStringW(wide("overlay").as_ptr(), wide("JoinIP").as_ptr(), value.as_ptr(), ini.as_ptr());
+    }
 }
 
 pub fn get() -> &'static Settings {
@@ -67,7 +89,9 @@ pub fn get() -> &'static Settings {
         public_ip: false,
         hotkey: F10,
         hide_in_mission: true,
+        join_ip: None,
         log_file: PathBuf::new(),
+        ini_file: Vec::new(),
     };
     SETTINGS.get().unwrap_or(&DEFAULTS)
 }
