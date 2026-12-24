@@ -22,3 +22,4 @@ foreach ($t in $targets) {
     Copy-Item (Join-Path $built $t.Dll), (Join-Path $PSScriptRoot 'ipoverlay.ini') $out
 }
 Copy-Item (Join-Path $PSScriptRoot 'README.txt') (Join-Path $OutDir 'ipoverlay-README.txt')
+Copy-Item (Join-Path $PSScriptRoot 'THIRD-PARTY.txt') (Join-Path $OutDir 'ipoverlay-THIRD-PARTY.txt')

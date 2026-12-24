@@ -11,13 +11,21 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
     .\build.ps1
 
 Needs Rust (`rustup target add i686-pc-windows-msvc`) and Visual Studio with the
-C++ tools, for the linker. Output goes to `dist\` (not tracked):
-one folder and one zip per mod, laid out like the game folder.
+C++ tools, for the linker. Output goes to `dist\` (not tracked): one folder per
+mod, `INSTALL.txt`, and `splinter-cell-mods.zip`, which is the download.
 
 ## Install
 
-Close the game, then copy the contents of `dist\ip-overlay\` into the game
-folder (`...\steamapps\common\Splintercell Chaos Theory`).
+Close the game, then extract `splinter-cell-mods.zip` into the game folder
+(`...\steamapps\common\Splintercell Chaos Theory`). See [INSTALL.txt](INSTALL.txt).
+
+## Release
+
+    git tag v1.0.0
+    git push origin v1.0.0
+
+The [release workflow](.github/workflows/release.yml) builds the zip and attaches
+it to a GitHub release for that tag.
 
 ## Layout
 
