@@ -1,7 +1,7 @@
 //! IP overlay for Splinter Cell Chaos Theory.
 //!
-//! The DLL forwards to the real Direct3D and draws the IP addresses on top of
-//! each frame.
+//! An ASI plugin that hooks Direct3D (9 in co-op and single player, 8 in Versus)
+//! and draws the IP addresses on top of each frame.
 
 mod draw;
 mod hook;
@@ -9,10 +9,8 @@ mod info;
 mod input;
 mod settings;
 
-pub use draw::{create_d3d, D3d, D3D8, D3D9};
-
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
-use std::sync::{Mutex, MutexGuard, Once};
+use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
     GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -71,11 +69,30 @@ fn own_dir() -> std::path::PathBuf {
     dir
 }
 
+fn versus() -> bool {
+    static VERSUS: OnceLock<bool> = OnceLock::new();
+    *VERSUS.get_or_init(|| {
+        std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().to_lowercase().contains("scct_versus"))
+    })
+}
+
+/// Called by the ASI loader after it has loaded this file. Only Direct3D is
+/// hooked here; the rest waits until the game asks for it.
+#[no_mangle]
+pub extern "system" fn InitializeASI() {
+    static LOADED: Once = Once::new();
+    LOADED.call_once(|| {
+        settings::load(own_dir());
+        settings::log("--- overlay loaded");
+        let api = if versus() { &draw::D3D8 } else { &draw::D3D9 };
+        unsafe { draw::hook_direct3d(api) };
+    });
+}
+
+/// Run when the game creates Direct3D.
 fn start() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
-        settings::load(own_dir());
-        settings::log("--- overlay loaded");
         hook::install();
         std::thread::spawn(info::run);
     });

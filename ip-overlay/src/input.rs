@@ -10,7 +10,7 @@ use crate::{lock, visible, IN_MISSION, OVERRIDE};
 use std::ffi::c_void;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -43,11 +43,7 @@ pub fn typing() -> bool {
 
 /// Joining by address only works in co-op, from the menus.
 fn can_join() -> bool {
-    static VERSUS: OnceLock<bool> = OnceLock::new();
-    let versus = *VERSUS.get_or_init(|| {
-        std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().to_lowercase().contains("scct_versus"))
-    });
-    !versus && !IN_MISSION.load(Relaxed)
+    !crate::versus() && !IN_MISSION.load(Relaxed)
 }
 
 fn key_name() -> String {

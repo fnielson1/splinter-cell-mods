@@ -19,7 +19,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
-name = "ip-overlay-core"
+name = "ip-overlay"
 version = "0.1.0"
 dependencies = [
  "minhook",
@@ -27,24 +27,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "ip-overlay-d3d8"
-version = "0.1.0"
-dependencies = [
- "ip-overlay-core",
-]
-
-[[package]]
-name = "ip-overlay-d3d9"
-version = "0.1.0"
-dependencies = [
- "ip-overlay-core",
-]
-
-[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "menu-mouse"
+version = "0.1.0"
+dependencies = [
+ "minhook",
+ "windows-sys",
+]
 
 [[package]]
 name = "minhook"

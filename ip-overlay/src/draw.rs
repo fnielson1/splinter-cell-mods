@@ -3,6 +3,7 @@
 //! Drawing uses only Clear() with a list of rectangles, so it needs no textures,
 //! fonts or render states on the game's device.
 
+use crate::hook::create_hook_at;
 use crate::settings::{log, wide};
 use crate::{input, lock, visible, DISPLAY};
 use std::ffi::c_void;
@@ -81,25 +82,40 @@ unsafe fn hook_vtable(object: *mut c_void, index: usize, hook: *const (), origin
     }
 }
 
-/// Loads the real Direct3D, creates the object and hooks its CreateDevice.
+type Create = unsafe extern "system" fn(u32) -> *mut c_void;
+static ORIG_CREATE: AtomicUsize = AtomicUsize::new(0);
+
+/// Hooks Direct3DCreate in the system's Direct3D. It is loaded and looked up by
+/// full path, because the ASI loader in the game folder has the same file name.
 ///
 /// # Safety
-/// Must only be called from the matching Direct3DCreate export.
-pub unsafe fn create_d3d(api: &'static D3d, sdk: u32) -> *mut c_void {
+/// Must not be called under the loader lock.
+pub unsafe fn hook_direct3d(api: &'static D3d) {
     let mut path = [0u16; 260];
     let len = GetSystemDirectoryW(path.as_mut_ptr(), path.len() as u32) as usize;
     let path = format!("{}\\{}", String::from_utf16_lossy(&path[..len]), api.dll);
     let real = LoadLibraryW(wide(path).as_ptr());
-    if real.is_null() {
-        return null_mut();
-    }
-    let Some(create) = GetProcAddress(real, api.create.as_ptr()) else { return null_mut() };
-    let create: unsafe extern "system" fn(u32) -> *mut c_void = std::mem::transmute(create);
+    let create = (!real.is_null()).then(|| GetProcAddress(real, api.create.as_ptr())).flatten();
+    let Some(create) = create else {
+        log(&format!("cannot find Direct3D in {}", api.dll));
+        return;
+    };
     let _ = API.set(api);
+    create_hook_at(create as *mut c_void, hook_create as *const (), &ORIG_CREATE);
+    if let Err(status) = minhook::MinHook::enable_all_hooks() {
+        log(&format!("cannot enable the Direct3D hook: {status}"));
+    }
+}
+
+/// Creates the object and hooks its CreateDevice.
+unsafe extern "system" fn hook_create(sdk: u32) -> *mut c_void {
     crate::start();
+    let create: Create = std::mem::transmute(ORIG_CREATE.load(Relaxed));
     let d3d = create(sdk);
-    if !d3d.is_null() {
-        hook_vtable(d3d, api.create_device, hook_create_device as *const (), &ORIG_CREATE_DEVICE);
+    if let Some(api) = API.get() {
+        if !d3d.is_null() {
+            hook_vtable(d3d, api.create_device, hook_create_device as *const (), &ORIG_CREATE_DEVICE);
+        }
     }
     d3d
 }

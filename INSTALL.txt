@@ -9,11 +9,12 @@ Install
      Manage > Browse local files.
   3. Extract everything in this zip into that folder. Choose to merge folders
      if Windows asks. You should end up with System\d3d9.dll next to the
-     game's own files.
+     game's own files, and the mods in System\scripts.
   4. Start the game as usual.
 
-  If Windows asks to replace d3d9.dll or d3d8.dll, you already have another mod
-  that uses that file. Replacing it removes that mod, so back it up first.
+  d3d9.dll and d3d8.dll are Ultimate ASI Loader, which loads the mods. If
+  Windows asks to replace one, you already have another mod that uses that file.
+  Replacing it removes that mod, so back it up first.
 
 Use
   F10 shows or hides the box with your IP addresses.
@@ -27,9 +28,17 @@ Use
 
   More detail is in ipoverlay-README.txt.
 
+  The mouse cursor in the menus and the quick inventory (Ctrl) moves at half the
+  game's speed. Change it with the MOUSE MENU SENSITIVITY slider under Settings >
+  Controls (100 is the game's speed). It does not work in Versus.
+
 Uninstall
   Delete these from the game folder:
-    System\d3d9.dll          System\ipoverlay.ini
-    Versus\System\d3d8.dll   Versus\System\ipoverlay.ini
-    ipoverlay-README.txt     ipoverlay-THIRD-PARTY.txt
-    INSTALL.txt              System\ipoverlay.log (and in Versus\System)
+    System\d3d9.dll
+    System\scripts\ipoverlay.asi, ipoverlay.ini and ipoverlay.log
+    System\scripts\MenuMouse.asi, MenuMouse.ini and MenuMouse.log
+    Versus\System\d3d8.dll
+    Versus\System\scripts
+    ipoverlay-README.txt, ipoverlay-THIRD-PARTY.txt
+    menumouse-README.txt, menumouse-THIRD-PARTY.txt
+    asiloader-LICENSE.txt, INSTALL.txt
