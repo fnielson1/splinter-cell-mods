@@ -5,6 +5,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | Mod | What it does |
 |---|---|
 | [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
+| [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
 
 ## Build
 
@@ -29,6 +30,9 @@ it to a GitHub release for that tag.
 
 ## Layout
 
-    ip-overlay\core    the mod itself
-    ip-overlay\d3d9    co-op DLL (entry point only)
-    ip-overlay\d3d8    Versus DLL (entry point only)
+    ip-overlay    the IP overlay (an .asi plugin)
+    menu-mouse    the menu mouse mod (an .asi plugin)
+    asi-loader    packages Ultimate ASI Loader, which loads the mods
+
+Every mod is an `.asi` plugin in the game's `scripts` folder. A new mod needs its
+own folder with a `build.ps1`, which `.\build.ps1` picks up.

@@ -1,4 +1,4 @@
-The IP overlay DLLs include the following third-party code.
+The IP overlay includes the following third-party code.
 
 == minhook (Rust wrapper), https://github.com/Jakobzs/minhook
 MIT License

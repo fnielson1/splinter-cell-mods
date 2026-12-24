@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["ip-overlay/core", "ip-overlay/d3d9", "ip-overlay/d3d8"]
+members = ["ip-overlay", "menu-mouse"]
 
 [profile.release]
 panic = "abort"

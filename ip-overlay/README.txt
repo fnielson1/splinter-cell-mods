@@ -11,8 +11,9 @@ Joining by IP address (co-op):
   Only the person joining needs the mod for this.
 
 Files added to the game (delete them to uninstall):
-  System\d3d9.dll          System\ipoverlay.ini          (co-op / single player)
-  Versus\System\d3d8.dll   Versus\System\ipoverlay.ini   (versus)
+  System\scripts\ipoverlay.asi          and ipoverlay.ini   (co-op / single player)
+  Versus\System\scripts\ipoverlay.asi   and ipoverlay.ini   (versus)
+  They are loaded by the ASI loader, System\d3d9.dll and Versus\System\d3d8.dll.
 
 Which address to give a friend:
   Same home network ........ Ethernet / Wi-Fi
@@ -20,5 +21,6 @@ Which address to give a friend:
   Over the open internet ... set PublicIP=1 in ipoverlay.ini (port forwarding
                              is also needed; see section 6 of the game Readme)
 
-Troubleshooting: ipoverlay.log next to the DLL records what the mod saw.
+Troubleshooting: ipoverlay.log next to ipoverlay.asi records what the
+mod saw.
 Source and build instructions: the splinter-cell-mods project.
