@@ -1,13 +1,14 @@
 //! Worker thread that collects the addresses and sockets once a second.
 
-use crate::hook::{CALLS, PEERS};
+use crate::draw::FRAMES;
+use crate::hook::{CALLS, HEARD, PEERS};
 use crate::settings::{self, log, wide};
 use crate::{lock, DISPLAY, NETWORK_ACTIVE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::NetworkManagement::IpHelper::*;
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinHttp::*;
@@ -150,6 +151,23 @@ fn fetch_public_ip() -> Option<String> {
     }
 }
 
+/// How long without a packet or a frame before it is worth a line in the log.
+const QUIET: Duration = Duration::from_secs(3);
+
+/// Logs senders that have gone quiet. `note_sender` logs their return.
+fn log_silences() {
+    let mut silent = Vec::new();
+    for (&(ip, port), (last, logged)) in lock(&HEARD).iter_mut() {
+        if !*logged && last.elapsed() >= QUIET {
+            *logged = true;
+            silent.push(format!("nothing from {ip} port {port} for {} s", last.elapsed().as_secs()));
+        }
+    }
+    for message in silent {
+        log(&message);
+    }
+}
+
 pub fn run() {
     unsafe {
         let mut data: WSADATA = std::mem::zeroed();
@@ -157,7 +175,20 @@ pub fn run() {
     }
     let (mut had_network, mut asked_public, mut public_ip) = (false, false, None);
     let mut ticks = 0u32;
+    let (mut frames, mut drawn_at, mut stalled) = (0, Instant::now(), false);
     loop {
+        log_silences();
+        let now = FRAMES.load(Relaxed);
+        if now != frames {
+            if stalled {
+                log(&format!("drawing again after {} s", drawn_at.elapsed().as_secs()));
+            }
+            (frames, drawn_at, stalled) = (now, Instant::now(), false);
+        } else if frames != 0 && !stalled && drawn_at.elapsed() >= QUIET {
+            stalled = true;
+            log(&format!("no frame drawn for {} s", drawn_at.elapsed().as_secs()));
+        }
+
         let (udp, tcp) = own_sockets();
         let peers: Vec<String> = {
             let mut peers = lock(&PEERS);

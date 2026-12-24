@@ -18,6 +18,10 @@ use windows_sys::Win32::Networking::WinSock::{
 /// Destinations the game has sent to, with the time of the last send.
 pub static PEERS: Mutex<BTreeMap<(Ipv4Addr, u16), Instant>> = Mutex::new(BTreeMap::new());
 
+/// Senders the game has received from, with the time of the last packet and
+/// whether it has been logged as silent.
+pub static HEARD: Mutex<BTreeMap<(Ipv4Addr, u16), (Instant, bool)>> = Mutex::new(BTreeMap::new());
+
 pub static CALLS: [AtomicU32; 4] =
     [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 const VIA: [&str; 4] = ["sendto", "WSASendTo", "connect", "WSAConnect"];
@@ -162,6 +166,23 @@ unsafe extern "system" fn wsa_send_to(s: usize, bufs: Ptr, n: u32, sent: *mut u3
     f(s, bufs, n, sent, flags, to, to_len, ov, done)
 }
 
+/// Records that a packet arrived. Logs the first one from each sender, and the
+/// first one after a silence.
+unsafe fn note_sender(ip: Ipv4Addr, port: u16) {
+    if ip.is_unspecified() || ip.is_loopback() {
+        return;
+    }
+    let before = lock(&HEARD).insert((ip, port), (Instant::now(), false));
+    let message = match before {
+        None => format!("first packet from {ip} port {port}"),
+        Some((last, true)) => format!("heard from {ip} port {port} again after {} s", last.elapsed().as_secs()),
+        Some(_) => return,
+    };
+    let error = WSAGetLastError();
+    log(&message);
+    WSASetLastError(error);
+}
+
 /// The other half of the swap: the game ignores replies from an address it did
 /// not send to, so replies from the typed address get the expected one back.
 unsafe fn restore_host(from: *mut SOCKADDR, via: &str) {
@@ -170,6 +191,7 @@ unsafe fn restore_host(from: *mut SOCKADDR, via: &str) {
     }
     let a = &mut *(from as *mut SOCKADDR_IN);
     let ip = Ipv4Addr::from(a.sin_addr.S_un.S_addr.to_ne_bytes());
+    note_sender(ip, u16::from_be(a.sin_port));
     if Some(ip) != join_ip() || !(9100..9200).contains(&u16::from_be(a.sin_port)) {
         return;
     }
