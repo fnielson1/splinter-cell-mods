@@ -16,8 +16,9 @@ control, and the page has no room to show them all at once.
 
 A separate Mods page was tried first and dropped: the page opened but the game gave it no input (see `design.md`).
 
-Out of scope: choosing where a control sits, text entry, Versus, and dropdowns. These menus have no dropdown to copy, so
-one would rest on guessed game functions, and a wrong guess crashes inside the game, where the mod cannot catch it.
+Out of scope: choosing where a control sits, text entry, Versus, and dropdowns. The game has one, Display
+Resolution on the Display settings, but the functions that fill and read a list have not been located. A wrong guess at
+them crashes inside the game, where the mod cannot catch it.
 
 ## Capabilities
 

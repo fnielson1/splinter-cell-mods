@@ -350,15 +350,27 @@ struct Moving {
     file: [u16; 2],
 }
 
+/// One built copy of the settings page. The game can have more than one at once,
+/// such as after loading a co-op mission, and each scrolls by itself. A copy is
+/// told apart by its scrollbar.
 struct View {
-    controls: usize,
+    bar: usize,
     offset: usize,
     moving: Vec<Moving>,
     /// The control of each row, with its row.
     controls_by_row: Vec<(usize, usize)>,
 }
 
-static VIEW: Mutex<Option<View>> = Mutex::new(None);
+static VIEWS: Mutex<Vec<View>> = Mutex::new(Vec::new());
+/// Copies remembered. Those the game has thrown away are never used again, as
+/// nothing on screen leads to them.
+const KEPT: usize = 4;
+
+/// Whether two views have a widget in common, which means the older one's page
+/// is gone and its memory has been used again.
+fn overlaps(a: &View, b: &View) -> bool {
+    a.bar == b.bar || a.controls_by_row.iter().any(|x| b.controls_by_row.iter().any(|y| x.0 == y.0))
+}
 
 /// A value read from an address that may be nonsense.
 unsafe fn probe(at: usize) -> Option<u32> {
@@ -401,7 +413,7 @@ unsafe fn points_of(controls: *mut u8, id: u32, shape: Shape) -> Option<Vec<usiz
 
 unsafe fn prepare_view(controls: *mut u8) -> Option<View> {
     // the file puts every widget in the same place each time the menus are built
-    let known: Vec<[u16; 2]> = lock(&VIEW).as_ref().map_or_else(Vec::new, |v| v.moving.iter().map(|m| m.file).collect());
+    let known: Vec<[u16; 2]> = lock(&VIEWS).first().map_or_else(Vec::new, |v| v.moving.iter().map(|m| m.file).collect());
     let mut moving = Vec::new();
     let mut controls_by_row = Vec::new();
     for w in page::widgets(&kinds()) {
@@ -430,7 +442,8 @@ unsafe fn prepare_view(controls: *mut u8) -> Option<View> {
     for (row, name) in names.enumerate() {
         controls_by_row.push((find_widget(controls, &name)? as usize, row));
     }
-    Some(View { controls: controls as usize, offset: 0, moving, controls_by_row })
+    let bar = find_widget(controls, page::SCROLL)? as usize;
+    Some(View { bar, offset: 0, moving, controls_by_row })
 }
 
 /// Moves every widget to where it belongs at the view's scroll position, and
@@ -452,8 +465,9 @@ unsafe fn redraw_all(labels: Vec<usize>) {
     }
 }
 
-unsafe fn scroll_to(offset: usize) {
-    let labels = lock(&VIEW).as_mut().map(|view| {
+/// Scrolls the copy of the page with this scrollbar, which is on screen.
+unsafe fn scroll_to(bar: usize, offset: usize) {
+    let labels = lock(&VIEWS).iter_mut().find(|view| view.bar == bar).map(|view| {
         view.offset = offset.min(page::last_offset(on_page().len()));
         arrange(view)
     });
@@ -474,16 +488,14 @@ unsafe fn selected(widget: *mut u8, node: usize) {
         return;
     }
     // nothing of the game's is called with the view locked
-    let scroll = lock(&VIEW).as_ref().and_then(|view| {
+    let scroll = lock(&VIEWS).iter().find_map(|view| {
         let &(_, row) = view.controls_by_row.iter().find(|c| c.0 == widget as usize)?;
         let offset = page::reveal(row, view.offset, &kinds());
-        (offset != view.offset).then_some((view.controls as *mut u8, offset))
+        (offset != view.offset).then_some((view.bar, offset))
     });
-    if let Some((controls, offset)) = scroll {
-        scroll_to(offset);
-        if let Some(bar) = find_widget(controls, page::SCROLL) {
-            set_value(bar, offset as f32);
-        }
+    if let Some((bar, offset)) = scroll {
+        scroll_to(bar, offset);
+        set_value(bar as *mut u8, offset as f32);
     }
 }
 
@@ -514,10 +526,9 @@ unsafe fn hook_checkboxes(controls: *mut u8) {
 /// How far down the page the cursor was last seen.
 static CURSOR_Y: AtomicUsize = AtomicUsize::new(0);
 
-/// The area's scrollbar, and when it was last drawn: only then is the area on
+/// The area's scrollbar that was drawn last, and when: only then is the area on
 /// screen.
-static BAR: AtomicUsize = AtomicUsize::new(0);
-static DRAWN: Mutex<Option<Instant>> = Mutex::new(None);
+static DRAWN: Mutex<Option<(usize, Instant)>> = Mutex::new(None);
 /// Longer than a frame takes, even when the game stutters.
 const JUST_DRAWN: Duration = Duration::from_millis(250);
 
@@ -528,8 +539,9 @@ const WHEEL_DOWN: u32 = 0xED;
 
 /// Runs when a slider is drawn.
 unsafe extern "thiscall" fn draw_slider(slider: *mut u8) -> u32 {
-    if slider as usize == BAR.load(Relaxed) {
-        *lock(&DRAWN) = Some(Instant::now());
+    let bar = slider as usize;
+    if lock(&VIEWS).iter().any(|view| view.bar == bar) {
+        *lock(&DRAWN) = Some((bar, Instant::now()));
     }
     original::<Method>(&DRAW)(slider)
 }
@@ -547,20 +559,18 @@ unsafe extern "thiscall" fn offer_move(context: usize, event: *mut u8) -> u32 {
 /// the settings rows.
 unsafe extern "thiscall" fn offer_key(context: usize, key: *mut u32) -> u32 {
     let code = key.read_unaligned();
-    let shown = lock(&DRAWN).is_some_and(|at| at.elapsed() < JUST_DRAWN);
+    let shown = lock(&DRAWN).filter(|(_, at)| at.elapsed() < JUST_DRAWN).map(|(bar, _)| bar);
     let wheel = matches!(code, WHEEL_UP | WHEEL_DOWN);
-    if wheel && shown && page::in_area(CURSOR_Y.load(Relaxed) as u16) {
-        let view = lock(&VIEW).as_ref().map(|v| (v.controls as *mut u8, v.offset));
-        if let Some((controls, offset)) = view {
+    if wheel && page::in_area(CURSOR_Y.load(Relaxed) as u16) {
+        let view = shown.and_then(|bar| lock(&VIEWS).iter().find(|v| v.bar == bar).map(|v| (v.bar, v.offset)));
+        if let Some((bar, offset)) = view {
             let offset = if code == WHEEL_UP {
                 offset.saturating_sub(1)
             } else {
                 (offset + 1).min(page::last_offset(on_page().len()))
             };
-            scroll_to(offset);
-            if let Some(bar) = find_widget(controls, page::SCROLL) {
-                set_value(bar, offset as f32);
-            }
+            scroll_to(bar, offset);
+            set_value(bar as *mut u8, offset as f32);
             // no control acts on it after this
             key.write_unaligned(0);
             return 0;
@@ -583,13 +593,17 @@ unsafe extern "thiscall" fn bind_page(controls: *mut u8) -> u32 {
         if let Some(view) = &view {
             redraw_all(arrange(view));
         }
-        let ready = view.is_some();
-        if ready {
+        if let Some(view) = view {
             hook_checkboxes(controls);
-        }
-        BAR.store(find_widget(controls, page::SCROLL).map_or(0, |bar| bar as usize), Relaxed);
-        *lock(&VIEW) = view;
-        if let Some(bar) = find_widget(controls, page::SCROLL).filter(|_| ready) {
+            let bar = view.bar as *mut u8;
+            {
+                let mut views = lock(&VIEWS);
+                views.retain(|old| !overlaps(old, &view));
+                views.push(view);
+                if views.len() > KEPT {
+                    views.remove(0);
+                }
+            }
             *(bar.add(0x84) as *mut i32) = 0;
             *(bar.add(0x88) as *mut i32) = last as i32;
             set_value(bar, 0.0);
@@ -603,7 +617,7 @@ unsafe extern "thiscall" fn page_event(controls: *mut u8, event: usize) -> u32 {
     let id = read::<u32>(event as *const u8, 4);
     if id == const { crc32(page::SCROLL) } {
         if let Some(bar) = find_widget(controls, page::SCROLL) {
-            scroll_to(read::<f32>(bar, 0x8C).round().max(0.0) as usize);
+            scroll_to(bar as usize, read::<f32>(bar, 0x8C).round().max(0.0) as usize);
             return 1;
         }
     }

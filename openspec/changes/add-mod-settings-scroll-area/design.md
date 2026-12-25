@@ -59,6 +59,11 @@ Found while adding buttons (task 3.3):
 - Buttons share the checkbox's focus function, so one hook serves both.
 - A checkbox or button row shows whole in the half row.
 
+Found in the full test (task 4.2):
+
+- Loading a co-op mission builds the settings page twice. Each copy needs its own scroll view; a copy is told apart by
+  its scrollbar.
+
 ## Goals / Non-Goals
 
 **Goals:** any number of mod settings on the screen that already works; old mods keep working.
