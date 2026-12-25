@@ -18,13 +18,13 @@
 
 ## 4. Release workflow
 
-- [ ] 4.1 Trigger on the three tag patterns, fail on a version mismatch, publish only that part with its notes, mark
+- [x] 4.1 Trigger on the three tag patterns, fail on a version mismatch, publish only that part with its notes, mark
       only SplinterAPI Latest; verify with a manual run that builds the three artifacts, and by running the tag check
       locally with a matching and a wrong tag
 
 ## 5. Whole
 
-- [ ] 5.1 Extract the three built zips over a copy of an installed v1.1.0 layout and into an empty one; verify the first
+- [x] 5.1 Extract the three built zips over a copy of an installed v1.1.0 layout and into an empty one; verify the first
       ends with the shipped settings and the game starts with all three logging 1.1.0 and the slider and overlay present
 
 ## Workflow follow-up
