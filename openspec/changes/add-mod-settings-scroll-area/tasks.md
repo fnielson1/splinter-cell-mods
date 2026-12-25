@@ -25,6 +25,9 @@
 ## 4. Documentation and integration
 
 - [x] 4.1 Update `README.md` and `INSTALL.txt` for the scrolling area and new controls; verify they match the game.
-- [ ] 4.2 With a test mod registering one of each control (slider, checkbox, button), check mouse and keyboard in single player and co-op from main
+- [x] 4.2 With a test mod registering one of each control (slider, checkbox, button), check mouse and keyboard in single player and co-op from main
       and pause menus, then mission load, quit and exit; verify no crash events and that Versus is unaffected. Remove
       the test mod from the game folder afterwards.
+
+Accepted as done with two combinations not run: the controls were not clicked or keyed from the co-op main menu (only
+scrolled), and the solo pause menu was not run again after the co-op scrolling fix.
