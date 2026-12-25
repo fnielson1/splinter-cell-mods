@@ -63,7 +63,7 @@ Found while adding buttons (task 3.3):
 
 **Goals:** any number of mod settings on the screen that already works; old mods keep working.
 
-**Non-Goals:** a new menu page, mod-chosen positions, clipping a control part way.
+**Non-Goals:** a new menu page, mod-chosen positions, clipping a control part way, dropdowns (see the proposal).
 
 ## Decisions
 
@@ -80,7 +80,7 @@ Found while adding buttons (task 3.3):
 5. **Arrow keys follow the file's own links** in setting order. When the game marks a slider selected that is out of
    view, SplinterAPI scrolls to it. This is read in the slider's state update, so no widget is touched outside the
    game's own calls.
-6. **The table only grows:** `add_checkbox`, `add_dropdown` and `add_button` are appended and the minor version becomes
+6. **The table only grows:** `add_checkbox` and `add_button` are appended and the minor version becomes
    1. `add_slider` keeps its signature and may be called repeatedly.
 
 ## Risks / Trade-offs
@@ -90,7 +90,6 @@ Found while adding buttons (task 3.3):
 - [Widgets cannot be moved while the game runs, or hit testing does not follow them] -> Proven second (1.2). If it
   fails, stop and ask.
 - [Arrow keys follow fixed links and may not scroll the area] -> Proven with 1.1.
-- [Dropdowns need game functions that are not located yet] -> If they cannot be found, stop and ask.
 - [With one mod setting, Invert Mouse needs scrolling to reach] -> Accepted by the user.
 - [Pool or widget counts off by one crash later] -> Test mission load, quit and exit after each step.
 

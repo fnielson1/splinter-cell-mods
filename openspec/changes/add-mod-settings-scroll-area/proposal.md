@@ -7,7 +7,7 @@ control, and the page has no room to show them all at once.
 
 ## What Changes
 
-- Mods can add several sliders, checkboxes, dropdowns and buttons, from one mod or many.
+- Mods can add several sliders, checkboxes and buttons, from one mod or many.
 - They share one scrolling area on Settings > Controls with the game's own Mouse Sensitivity and Invert Mouse. It shows
   at most two and a half rows. A scrollbar appears only when the rows do not fit.
 - The key bindings list keeps its own scrollbar and gives up only about 2 of its 14 lines.
@@ -16,14 +16,15 @@ control, and the page has no room to show them all at once.
 
 A separate Mods page was tried first and dropped: the page opened but the game gave it no input (see `design.md`).
 
-Out of scope: choosing where a control sits, text entry, Versus.
+Out of scope: choosing where a control sits, text entry, Versus, and dropdowns. These menus have no dropdown to copy, so
+one would rest on guessed game functions, and a wrong guess crashes inside the game, where the mod cannot catch it.
 
 ## Capabilities
 
 ### New Capabilities
 
 - `mod-settings-area`: the scrolling area, its size, order, scrolling and stability.
-- `settings-controls`: the checkboxes, dropdowns and buttons a mod can add.
+- `settings-controls`: the checkboxes and buttons a mod can add.
 
 ### Modified Capabilities
 
