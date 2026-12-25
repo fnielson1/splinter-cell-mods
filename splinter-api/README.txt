@@ -1,0 +1,38 @@
+SplinterAPI for Splinter Cell Chaos Theory
+==========================================
+Does the hooking into the game for the other mods, which need it. It does nothing
+by itself. This download also has the ASI loader that loads the mods.
+
+For the Steam version of the game. Provides interface 1.1.
+
+Install it first, then the mods you want:
+  1. Close the game.
+  2. Open the game folder: in Steam, right-click the game, then
+     Manage > Browse local files.
+  3. Extract everything in this zip into that folder. Choose to merge folders
+     if Windows asks. You should end up with System\d3d9.dll next to the game's
+     own files, and SplinterAPI.asi in System\scripts.
+  4. Extract each mod's zip into the same folder, and start the game as usual.
+
+d3d9.dll and d3d8.dll are Ultimate ASI Loader. If Windows asks to replace one,
+you already have another mod that uses that file. Replacing it removes that mod,
+so back it up first.
+
+Updating: extract the newer zip over the old one. The mods are not touched.
+
+When mods add more settings than fit under Settings > Controls, the rows between
+the key list and the buttons get their own scrollbar. The mouse wheel and arrow
+keys work too.
+
+Uninstall (only once no mod needs it) by deleting these from the game folder:
+  System\d3d9.dll
+  System\scripts\SplinterAPI.asi and SplinterAPI.log
+  Versus\System\d3d8.dll
+  Versus\System\scripts\SplinterAPI.asi and SplinterAPI.log
+  splinterapi-README.txt
+  splinterapi-THIRD-PARTY.txt
+  asiloader-LICENSE.txt
+
+Troubleshooting: SplinterAPI.log next to SplinterAPI.asi records its version and
+what it hooked. No log at all means the ASI loader did not load it.
+Source and build instructions: the splinter-cell-mods project.

@@ -1,10 +1,11 @@
-# Builds the download. Pushing a tag such as v1.0.0 publishes it as a release;
-# running the workflow by hand only keeps it as a run artifact.
+# Builds the downloads. Pushing a tag such as menumouse-v1.1.0 publishes that part
+# alone as a release; running the workflow by hand builds every part and only
+# keeps them as a run artifact.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['splinterapi-v*', 'ipoverlay-v*', 'menumouse-v*']
   workflow_dispatch:
 
 permissions:
@@ -15,24 +16,28 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the release notes look back to the part's previous tag
 
       - name: Add the 32-bit Rust target
         run: rustup target add i686-pc-windows-msvc
 
       - name: Build
         shell: pwsh
-        run: ./build.ps1
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { ./build.ps1 -Tag $env:GITHUB_REF_NAME } else { ./build.ps1 }
 
       # Manual runs only: tag runs publish to the release, which needs no artifact storage.
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'
         with:
           name: splinter-cell-mods
-          path: dist/splinter-cell-mods.zip
+          path: dist/*.zip
           if-no-files-found: error
 
       - name: Publish the release
         if: github.ref_type == 'tag'
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist/splinter-cell-mods.zip --verify-tag --title "${{ github.ref_name }}" --notes "Download splinter-cell-mods.zip below and follow INSTALL.txt inside it."
+        run: ./release.ps1 -Tag $env:GITHUB_REF_NAME

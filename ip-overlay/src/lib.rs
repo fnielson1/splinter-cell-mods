@@ -60,9 +60,10 @@ pub extern "system" fn InitializeASI() {
     LOADED.call_once(|| {
         // also pins this DLL, which SplinterAPI and the worker thread need
         let files = Files::of(InitializeASI as *const ());
-        let api = unsafe { load(&files) };
+        // 1.0 has everything this mod uses
+        let api = unsafe { load(&files, 0) };
         settings::load(files);
-        settings::log("--- overlay loaded");
+        settings::log(concat!("--- IP overlay ", env!("CARGO_PKG_VERSION"), " loaded"));
         let api = match api {
             Ok(api) => api,
             Err(message) => return settings::log(&message),

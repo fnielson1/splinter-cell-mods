@@ -21,6 +21,16 @@ use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 
 static FILES: OnceLock<Files> = OnceLock::new();
 
+/// Opens the log, once. The first mod to ask or the ASI loader gets here first.
+fn start() {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        // the address is in this module, which also keeps it loaded
+        let _ = FILES.set(Files::of(start as *const ()));
+        log(concat!("--- SplinterAPI ", env!("CARGO_PKG_VERSION"), " loaded"));
+    });
+}
+
 fn log(message: &str) {
     if let Some(files) = FILES.get() {
         files.log(message);
@@ -81,12 +91,7 @@ pub unsafe extern "system" fn get(
     installed_major: *mut u32,
     installed_minor: *mut u32,
 ) -> *const Table {
-    static STARTED: Once = Once::new();
-    STARTED.call_once(|| {
-        // the address is in this module, which also keeps it loaded
-        let _ = FILES.set(Files::of(get as *const ()));
-        log("--- SplinterAPI loaded");
-    });
+    start();
     if !installed_major.is_null() && !installed_minor.is_null() {
         *installed_major = MAJOR;
         *installed_minor = MINOR;
@@ -97,4 +102,11 @@ pub unsafe extern "system" fn get(
         log(&format!("refused a mod that needs version {major}.{minor}; this is {MAJOR}.{MINOR}"));
         std::ptr::null()
     }
+}
+
+/// Called by the ASI loader. Only so that the log shows the version even when no
+/// mod asks for anything.
+#[no_mangle]
+pub extern "system" fn InitializeASI() {
+    start();
 }

@@ -1,5 +1,6 @@
 # Builds SplinterAPI, the mod the others need, and lays it out like the game
-# folder, so installing is copying the contents of OutDir over it.
+# folder, so installing is copying the contents of OutDir over it. The ASI loader
+# goes with it, since every mod needs both.
 param([string]$OutDir = (Join-Path $PSScriptRoot '..\dist\splinter-api'))
 $ErrorActionPreference = 'Stop'
 
@@ -17,3 +18,5 @@ foreach ($folder in 'System\scripts', 'Versus\System\scripts') {   # co-op and s
     Copy-Item $built (Join-Path $out 'SplinterAPI.asi')
 }
 Copy-Item (Join-Path $PSScriptRoot 'THIRD-PARTY.txt') (Join-Path $OutDir 'splinterapi-THIRD-PARTY.txt')
+Copy-Item (Join-Path $PSScriptRoot 'README.txt') (Join-Path $OutDir 'splinterapi-README.txt')
+& (Join-Path $root 'asi-loader\build.ps1') -OutDir $OutDir

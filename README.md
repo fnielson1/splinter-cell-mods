@@ -8,26 +8,44 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
 | [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
 
+## Install
+
+Each part is its own download on the
+[releases page](https://github.com/fnielson1/splinter-cell-mods/releases), with
+its own version:
+
+| Download | Release tags | Contains |
+|---|---|---|
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.1 |
+| [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
+| [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
+
+Close the game, then extract SplinterAPI and then each mod you want into the game
+folder (`...\steamapps\common\Splintercell Chaos Theory`).
+
+Releases up to v1.1.0 were one zip with everything in it.
+
 ## Build
 
     .\build.ps1
 
 Needs Rust (`rustup target add i686-pc-windows-msvc`) and Visual Studio with the
-C++ tools, for the linker. Output goes to `dist\` (not tracked): one folder per
-mod, `INSTALL.txt`, and `splinter-cell-mods.zip`, which is the download.
-
-## Install
-
-Close the game, then extract `splinter-cell-mods.zip` into the game folder
-(`...\steamapps\common\Splintercell Chaos Theory`). See [INSTALL.txt](INSTALL.txt).
+C++ tools, for the linker. Output goes to `dist\` (not tracked): a zip for each
+part. `.\build.ps1 -Part menumouse` builds one.
 
 ## Release
 
-    git tag v1.0.0
-    git push origin v1.0.0
+A part's version is the `version` in its `Cargo.toml`. Change it, merge, then tag
+that commit with the part and the same version:
 
-The [release workflow](.github/workflows/release.yml) builds the zip and attaches
-it to a GitHub release for that tag.
+    git tag menumouse-v1.2.0
+    git push origin menumouse-v1.2.0
+
+The [release workflow](.github/workflows/release.yml) builds that part alone and
+publishes it. A tag that differs from the version publishes nothing.
+
+SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
+`splinter-api-sdk/src/abi.rs`), which changes only when the interface does.
 
 ## Layout
 
@@ -38,14 +56,18 @@ it to a GitHub release for that tag.
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 
 Every mod is an `.asi` plugin in the game's `scripts` folder. A new mod needs its
-own folder with a `build.ps1`, which `.\build.ps1` picks up.
+own folder with a `build.ps1` and a README, and an entry in `.\build.ps1` and in
+the release workflow's tags.
 
 ## Writing a mod
 
 A mod does not hook the game itself. It depends on `splinter-api-sdk`, calls
-`load` in `InitializeASI` and registers what it wants: text panels, frames,
+`load` in `InitializeASI` with the oldest interface minor version that serves it,
+and registers what it wants: text panels, frames,
 keyboard capture, network traffic, map changes, menu mouse movement, or settings.
-See `menu-mouse/src/lib.rs` for a small example. The interface may still change.
+See `menu-mouse/src/lib.rs` for a small example. `add_checkbox` and `add_button`
+were added in 1.1 and return false on an older SplinterAPI. The interface may
+still change.
 
 Settings appear under Settings > Controls in the order they are added:
 
