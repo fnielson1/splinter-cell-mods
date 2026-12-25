@@ -44,6 +44,16 @@ own folder with a `build.ps1`, which `.\build.ps1` picks up.
 
 A mod does not hook the game itself. It depends on `splinter-api-sdk`, calls
 `load` in `InitializeASI` and registers what it wants: text panels, frames,
-keyboard capture, network traffic, map changes, menu mouse movement or the one
-settings slider. See `menu-mouse/src/lib.rs` for a small example. The interface
-may still change.
+keyboard capture, network traffic, map changes, menu mouse movement, or settings.
+See `menu-mouse/src/lib.rs` for a small example. The interface may still change.
+
+Settings appear under Settings > Controls in the order they are added:
+
+| Call | Control | The mod gives |
+|---|---|---|
+| `add_slider` | a slider from 0 to 200 | the value, and takes a new one |
+| `add_checkbox` | an ON/OFF box | the state, and takes a new one |
+| `add_button` | a button | what to do on each press |
+
+Add them in `InitializeASI`: the game builds the page once, early on, and a
+setting added later is refused.

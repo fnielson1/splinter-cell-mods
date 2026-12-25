@@ -33,6 +33,9 @@ Use
   game's speed. Change it with the MOUSE MENU SENSITIVITY slider under Settings >
   Controls (100 is the game's speed). It does not work in Versus.
 
+  When mods add more settings than fit there, the rows between the key list and
+  the buttons get their own scrollbar. The mouse wheel and arrow keys work too.
+
 Uninstall
   Delete these from the game folder:
     System\d3d9.dll

@@ -92,10 +92,22 @@ impl SplinterApi {
         (self.0.on_mouse)(callback)
     }
 
-    /// Adds the one slider there is room for in Settings > Controls.
+    /// Adds a slider to Settings > Controls.
     pub fn add_slider(self, label: &str, get: SliderGetFn, set: SliderSetFn) -> bool {
         let label: Vec<u16> = label.encode_utf16().collect();
         unsafe { (self.0.add_slider)(label.as_ptr(), label.len(), get, set) }
+    }
+
+    /// Adds an on/off setting to Settings > Controls.
+    pub fn add_checkbox(self, label: &str, get: CheckboxGetFn, set: CheckboxSetFn) -> bool {
+        let label: Vec<u16> = label.encode_utf16().collect();
+        unsafe { (self.0.add_checkbox)(label.as_ptr(), label.len(), get, set) }
+    }
+
+    /// Adds a button to Settings > Controls.
+    pub fn add_button(self, label: &str, press: ButtonFn) -> bool {
+        let label: Vec<u16> = label.encode_utf16().collect();
+        unsafe { (self.0.add_button)(label.as_ptr(), label.len(), press) }
     }
 }
 
