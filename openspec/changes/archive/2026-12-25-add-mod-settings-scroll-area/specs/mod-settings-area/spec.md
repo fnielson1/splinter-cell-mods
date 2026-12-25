@@ -17,7 +17,8 @@ do not all fit. The key bindings list SHALL keep its own scrollbar and give up o
 
 #### Scenario: Several mod settings
 - **WHEN** two or more mod settings are registered
-- **THEN** two rows and the next row's name show, with a scrollbar
+- **THEN** two rows show with a scrollbar, and below them the next row's name, or the whole row if it is a checkbox or
+  button
 
 #### Scenario: End of the list
 - **WHEN** the player scrolls to the bottom
