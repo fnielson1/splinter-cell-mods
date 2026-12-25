@@ -18,6 +18,7 @@ mod signature;
 
 use splinter_api_sdk::*;
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
+use windows_sys::Win32::UI::WindowsAndMessaging::DisableProcessWindowsGhosting;
 
 static FILES: OnceLock<Files> = OnceLock::new();
 
@@ -104,9 +105,13 @@ pub unsafe extern "system" fn get(
     }
 }
 
-/// Called by the ASI loader. Only so that the log shows the version even when no
-/// mod asks for anything.
+/// Called by the ASI loader. Logs the version even when no mod asks for
+/// anything, and keeps videos visible.
 #[no_mangle]
 pub extern "system" fn InitializeASI() {
     start();
+    // The game reads no window messages while it plays a video, so after a few
+    // seconds Windows would cover it with a still "(Not Responding)" window,
+    // which looks like a freeze for the minutes the video lasts.
+    unsafe { DisableProcessWindowsGhosting() };
 }

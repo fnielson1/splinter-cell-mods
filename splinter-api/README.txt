@@ -1,7 +1,12 @@
 SplinterAPI for Splinter Cell Chaos Theory
 ==========================================
-Does the hooking into the game for the other mods, which need it. It does nothing
-by itself. This download also has the ASI loader that loads the mods.
+Does the hooking into the game for the other mods, which need it. This download
+also has the ASI loader that loads the mods.
+
+On its own it changes one thing: the game's long videos, such as the one that
+starts a new solo game, stay visible. Without it Windows covers them with a still
+"(Not Responding)" picture after a few seconds, which looks like a freeze. The
+catch: if the game ever really hangs, close it from Task Manager.
 
 For the Steam version of the game. Provides interface 1.1.
 
