@@ -44,6 +44,14 @@ Found while building it (tasks 2.2 and 3.1, 2026-12-25):
 - Its thumb covered the last digit of a three-digit value. With a scrollbar, the rows' sliders use a 12-unit shorter copy
   of the slider's bar art and the values move left by as much. Other pages keep the game's bar.
 
+Found while adding checkboxes (task 3.2, 2026-12-25):
+
+- "Invert mouse" is four widgets: an unnamed area widget sits between its name and its box. Declaring three crashed the
+  menu loader.
+- A checkbox's ticked flag is on the page's lookup entry, not the widget: virtual slot 7 sets it, +0x50 reads it.
+- Its ON and OFF are `MenuSettings` in `Localization\PreGame_PC`.
+- A checkbox takes its focus state in widget slot 16, hooked through the game's own checkbox once the page is bound.
+
 ## Goals / Non-Goals
 
 **Goals:** any number of mod settings on the screen that already works; old mods keep working.

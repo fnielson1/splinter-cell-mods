@@ -97,6 +97,12 @@ impl SplinterApi {
         let label: Vec<u16> = label.encode_utf16().collect();
         unsafe { (self.0.add_slider)(label.as_ptr(), label.len(), get, set) }
     }
+
+    /// Adds an on/off setting to Settings > Controls.
+    pub fn add_checkbox(self, label: &str, get: CheckboxGetFn, set: CheckboxSetFn) -> bool {
+        let label: Vec<u16> = label.encode_utf16().collect();
+        unsafe { (self.0.add_checkbox)(label.as_ptr(), label.len(), get, set) }
+    }
 }
 
 #[cfg(test)]

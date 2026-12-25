@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 0;
+pub const MINOR: u32 = 1;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -65,6 +65,9 @@ pub type ConnectFn = unsafe extern "system" fn(via: u32, to: *const Endpoint);
 /// A slider runs from 0 to 200.
 pub type SliderGetFn = extern "system" fn() -> f32;
 pub type SliderSetFn = extern "system" fn(value: f32);
+/// A checkbox is ticked when not 0.
+pub type CheckboxGetFn = extern "system" fn() -> u8;
+pub type CheckboxSetFn = extern "system" fn(checked: u8);
 
 /// The table `SplinterAPI_Get` returns. Functions that register something return
 /// false, or 0 for a handle, when the feature is unavailable in this game.
@@ -85,6 +88,9 @@ pub struct Table {
     pub on_mouse: extern "system" fn(callback: MouseFn) -> bool,
     pub add_slider:
         unsafe extern "system" fn(label: *const u16, len: usize, get: SliderGetFn, set: SliderSetFn) -> bool,
+    // added in 1.1
+    pub add_checkbox:
+        unsafe extern "system" fn(label: *const u16, len: usize, get: CheckboxGetFn, set: CheckboxSetFn) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

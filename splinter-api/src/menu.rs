@@ -1,9 +1,9 @@
-//! Puts the sliders of `page` into the game, keeps them in step with the mods
+//! Puts the settings of `page` into the game, keeps them in step with the mods
 //! that asked for them and scrolls them.
 
-use crate::page::{self, crc32, Part, Shape};
+use crate::page::{self, crc32, Kind, Part, Shape};
 use crate::{hooks, lock, log, signature};
-use splinter_api_sdk::{is_versus, SliderGetFn, SliderSetFn};
+use splinter_api_sdk::{is_versus, CheckboxGetFn, CheckboxSetFn, SliderGetFn, SliderSetFn};
 use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -15,13 +15,27 @@ extern "system" {
 }
 
 #[derive(Clone)]
-struct Slider {
+struct Setting {
     label: String,
-    get: SliderGetFn,
-    set: SliderSetFn,
+    control: Control,
 }
 
-/// The mods' sliders, in the order asked for. The page is built once, so none can
+#[derive(Clone, Copy)]
+enum Control {
+    Slider(SliderGetFn, SliderSetFn),
+    Checkbox(CheckboxGetFn, CheckboxSetFn),
+}
+
+impl Control {
+    fn kind(self) -> Kind {
+        match self {
+            Control::Slider(..) => Kind::Slider,
+            Control::Checkbox(..) => Kind::Checkbox,
+        }
+    }
+}
+
+/// The mods' settings, in the order asked for. The page is built once, so none can
 /// be added after that.
 struct Registry<T> {
     entries: Vec<T>,
@@ -46,13 +60,17 @@ impl<T: Clone> Registry<T> {
     }
 }
 
-static SLIDERS: Mutex<Registry<Slider>> = Mutex::new(Registry::new());
+static SETTINGS: Mutex<Registry<Setting>> = Mutex::new(Registry::new());
 
-/// The sliders the page was built with.
-static ON_PAGE: OnceLock<Vec<Slider>> = OnceLock::new();
+/// The settings the page was built with.
+static ON_PAGE: OnceLock<Vec<Setting>> = OnceLock::new();
 
-fn on_page() -> &'static [Slider] {
+fn on_page() -> &'static [Setting] {
     ON_PAGE.get().map_or(&[], Vec::as_slice)
+}
+
+fn kinds() -> Vec<Kind> {
+    on_page().iter().map(|s| s.control.kind()).collect()
 }
 
 /// # Safety
@@ -63,25 +81,40 @@ pub unsafe extern "system" fn add_slider(
     get: SliderGetFn,
     set: SliderSetFn,
 ) -> bool {
+    add(label, len, Control::Slider(get, set))
+}
+
+/// # Safety
+/// `label` must point to `len` UTF-16 units.
+pub unsafe extern "system" fn add_checkbox(
+    label: *const u16,
+    len: usize,
+    get: CheckboxGetFn,
+    set: CheckboxSetFn,
+) -> bool {
+    add(label, len, Control::Checkbox(get, set))
+}
+
+unsafe fn add(label: *const u16, len: usize, control: Control) -> bool {
     if is_versus() {
-        log("a settings slider is unavailable: Versus has other menus");
+        log("a setting is unavailable: Versus has other menus");
         return false;
     }
     static HOOKS: OnceLock<bool> = OnceLock::new();
     let hooked = *HOOKS.get_or_init(|| match hook() {
         Ok(()) => {
-            log("menu hooks: settings sliders");
+            log("menu hooks: settings");
             true
         }
         Err(message) => {
-            log(&format!("no sliders in the settings: {message}"));
+            log(&format!("no mod settings in the menus: {message}"));
             false
         }
     });
     let label = String::from_utf16_lossy(std::slice::from_raw_parts(label, len));
-    let added = hooked && lock(&SLIDERS).add(Slider { label, get, set });
+    let added = hooked && lock(&SETTINGS).add(Setting { label, control });
     if hooked && !added {
-        log("refused a settings slider: the settings page has already been built");
+        log("refused a setting: the settings page has already been built");
     }
     added
 }
@@ -97,6 +130,7 @@ const BIND_PAGE: &str = "a1 ?? ?? ?? ?? 56 8b f1 8b 4e 34 50 e8 ?? ?? ?? ?? 85 c
     8b 15 ?? ?? ?? ?? 8b 4e 34 52 e8 ?? ?? ?? ?? 85 c0 89 46 78";
 const PAGE_EVENT: &str = "53 56 8b f1 8b 46 78 8b 4e 14 50 32 db e8 ?? ?? ?? ?? 84 c0 74 07 5e 32 c0";
 const OFFER_KEY: &str = "53 56 57 8b f9 8b 77 34 3b 77 30 74 ?? 8b 5c 24 10 8b 4e fc 8a 41 08 84 c0 74 ?? 8b 01 53 57 ff 50 18";
+const LOCALIZE: &str = "81 ec 04 02 00 00 a1 ?? ?? ?? ?? 89 84 24 00 02 00 00 a1 ?? ?? ?? ?? 56 8b f0 81 e6 ff 00 00 00 c1 e6 0b";
 const SLIDER_DRAW: &str = "83 ec 1c 56 8b f1 e8 ?? ?? ?? ?? f6 86 c8 00 00 00 10 74 ?? 8b ce e8";
 const OFFER_MOVE: &str = "53 56 57 8b f9 8b 77 34 3b 77 30 74 ?? 8b 5c 24 10 8b 4e fc 8a 41 08 84 c0 74 ?? 8b 01 53 57 ff 50 2c";
 const SLIDER_STATE: &str = "51 53 56 57 8b 7c 24 14 8a 47 4c 8b f1 8a 8e c8 00 00 00 c0 e8 03 32 c1 24 01";
@@ -111,6 +145,8 @@ static STATE: AtomicUsize = AtomicUsize::new(0);
 static KEY: AtomicUsize = AtomicUsize::new(0);
 static MOVE: AtomicUsize = AtomicUsize::new(0);
 static DRAW: AtomicUsize = AtomicUsize::new(0);
+static TEXT: AtomicUsize = AtomicUsize::new(0);
+static TICK_STATE: AtomicUsize = AtomicUsize::new(0);
 
 type Method = unsafe extern "thiscall" fn(*mut u8) -> u32;
 type Method1 = unsafe extern "thiscall" fn(*mut u8, usize) -> u32;
@@ -171,15 +207,15 @@ unsafe fn replace_page(stream: *mut u8) {
     let mut data = vec![0; length(real) as usize];
     read_all(real, data.as_mut_ptr(), data.len());
     // the file has been read now, so the game gets these bytes either way
-    let sliders = lock(&SLIDERS).build();
-    let titles: Vec<String> = sliders.iter().map(|s| s.label.clone()).collect();
-    match page::add_sliders(&data, &titles) {
+    let settings = lock(&SETTINGS).build();
+    let added: Vec<(String, Kind)> = settings.iter().map(|s| (s.label.clone(), s.control.kind())).collect();
+    match page::add_settings(&data, &added) {
         Some(edited) => {
             data = edited;
-            log(&format!("added {} sliders to the settings page", sliders.len()));
-            let _ = ON_PAGE.set(sliders);
+            log(&format!("added {} settings to the settings page", settings.len()));
+            let _ = ON_PAGE.set(settings);
         }
-        None => log("the settings page is not as expected: no sliders added"),
+        None => log("the settings page is not as expected: no mod settings added"),
     }
     // destructor, open, close, read, size: only the last three are used on a
     // file that is already open
@@ -216,16 +252,46 @@ unsafe fn find_id(controls: *mut u8, id: u32) -> Option<*mut u8> {
     (!entry.is_null()).then(|| read::<*mut u8>(entry, 8)).filter(|w| !w.is_null())
 }
 
+/// The page's entry for a widget. A checkbox keeps whether it is ticked there,
+/// not in the widget.
+unsafe fn find_entry(controls: *mut u8, name: &str) -> Option<*mut u8> {
+    let page: *mut u8 = read(controls, 0x38);
+    if page.is_null() {
+        return None;
+    }
+    let entry = original::<Method1>(&FIND)(page, crc32(name) as usize) as *mut u8;
+    (!entry.is_null()).then_some(entry)
+}
+
 unsafe fn set_value(slider: *mut u8, value: f32) {
     original::<Method1>(&SET_VALUE)(slider, value.to_bits() as usize);
 }
 
-unsafe fn show_number(controls: *mut u8, setting: usize, number: u32) {
+unsafe fn show_text(controls: *mut u8, setting: usize, text: &[u16]) {
     let Some(label) = find_widget(controls, &page::value_name(setting)) else { return };
-    let text: Vec<u16> = number.to_string().encode_utf16().chain(Some(0)).collect();
+    let ended: Vec<u16> = text.iter().copied().chain(Some(0)).collect();
     let assign: unsafe extern "thiscall" fn(*mut u8, *const u16, usize) -> u32 = original(&ASSIGN);
-    assign(label.add(0x38), text.as_ptr(), text.len() - 1);
+    assign(label.add(0x38), ended.as_ptr(), text.len());
     redraw(label);
+}
+
+unsafe fn show_number(controls: *mut u8, setting: usize, number: u32) {
+    let text: Vec<u16> = number.to_string().encode_utf16().collect();
+    show_text(controls, setting, &text);
+}
+
+/// Writes the game's word for on or off beside a checkbox.
+unsafe fn show_state(controls: *mut u8, setting: usize, checked: bool) {
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    type Localize = unsafe extern "C" fn(*const u16, *const u16, *const u16, usize, usize, usize) -> *const u16;
+    let localize: Localize = original(&TEXT);
+    let (section, key, file) =
+        (wide("MenuSettings"), wide(if checked { "ON" } else { "OFF" }), wide("Localization\\PreGame_PC"));
+    let word = localize(section.as_ptr(), key.as_ptr(), file.as_ptr(), 0, 0, 1);
+    if !word.is_null() {
+        let length = (0..64).take_while(|&i| *word.add(i) != 0).count();
+        show_text(controls, setting, std::slice::from_raw_parts(word, length));
+    }
 }
 
 /// Asks a label to lay itself out again, after a new text or place.
@@ -236,13 +302,27 @@ unsafe fn redraw(label: *mut u8) {
     }
 }
 
-/// Sets each slider and its number to its mod's current value.
+/// Sets each control and what is written beside it to its mod's current value.
 unsafe fn show_settings(controls: *mut u8) {
     for (i, mine) in on_page().iter().enumerate() {
-        let Some(slider) = find_widget(controls, &page::slider_name(i)) else { continue };
-        let percent = (mine.get)().round().clamp(0.0, 200.0);
-        set_value(slider, percent);
-        show_number(controls, i, percent as u32);
+        let name = page::control_name(i, mine.control.kind());
+        let Some(widget) = find_widget(controls, &name) else { continue };
+        match mine.control {
+            Control::Slider(get, _) => {
+                let percent = get().round().clamp(0.0, 200.0);
+                set_value(widget, percent);
+                show_number(controls, i, percent as u32);
+            }
+            Control::Checkbox(get, _) => {
+                let checked = get() != 0;
+                // the game's own way of ticking a box
+                if let Some(entry) = find_entry(controls, &name) {
+                    let tick: unsafe extern "thiscall" fn(*mut u8, usize) -> u32 = std::mem::transmute(method(entry, 7));
+                    tick(entry, usize::from(checked));
+                }
+                show_state(controls, i, checked);
+            }
+        }
     }
 }
 
@@ -265,8 +345,8 @@ struct View {
     controls: usize,
     offset: usize,
     moving: Vec<Moving>,
-    /// The slider widget of each row that has one, with its row.
-    sliders: Vec<(usize, usize)>,
+    /// The control of each row, with its row.
+    controls_by_row: Vec<(usize, usize)>,
 }
 
 static VIEW: Mutex<Option<View>> = Mutex::new(None);
@@ -306,12 +386,11 @@ unsafe fn points_of(controls: *mut u8, id: u32, shape: Shape) -> Option<Vec<usiz
 }
 
 unsafe fn prepare_view(controls: *mut u8) -> Option<View> {
-    let settings = on_page().len();
     // the file puts every widget in the same place each time the menus are built
     let known: Vec<[u16; 2]> = lock(&VIEW).as_ref().map_or_else(Vec::new, |v| v.moving.iter().map(|m| m.file).collect());
     let mut moving = Vec::new();
-    let mut sliders = Vec::new();
-    for w in page::widgets(settings) {
+    let mut controls_by_row = Vec::new();
+    for w in page::widgets(&kinds()) {
         let Some(points) = points_of(controls, w.id, w.shape) else {
             log(&format!("cannot scroll the settings: widget {:08x} of row {} is not as expected", w.id, w.row));
             return None;
@@ -332,20 +411,21 @@ unsafe fn prepare_view(controls: *mut u8) -> Option<View> {
             moving.push(Moving { label: label.take(), row: w.row, part: w.part, point, shape: w.shape, file });
         }
     }
-    let names = std::iter::once("S_Sensitivity".to_string()).chain((0..settings).map(page::slider_name));
+    let mine = on_page().iter().enumerate().map(|(i, s)| page::control_name(i, s.control.kind()));
+    let names = std::iter::once("S_Sensitivity".to_string()).chain(mine).chain(Some("B_InvertMouse".to_string()));
     for (row, name) in names.enumerate() {
-        sliders.push((find_widget(controls, &name)? as usize, row));
+        controls_by_row.push((find_widget(controls, &name)? as usize, row));
     }
-    Some(View { controls: controls as usize, offset: 0, moving, sliders })
+    Some(View { controls: controls as usize, offset: 0, moving, controls_by_row })
 }
 
 /// Moves every widget to where it belongs at the view's scroll position, and
 /// returns the labels, which have to be redrawn once the view is unlocked.
 unsafe fn arrange(view: &View) -> Vec<usize> {
-    let settings = on_page().len();
+    let kinds = kinds();
     for m in &view.moving {
         for (&file, &n) in m.file.iter().zip(m.shape.heights()) {
-            let y = page::height(file, m.row, m.part, view.offset, settings);
+            let y = page::height(file, m.row, m.part, view.offset, &kinds);
             ((m.point + n * 2) as *mut u16).write_unaligned(y);
         }
     }
@@ -366,26 +446,54 @@ unsafe fn scroll_to(offset: usize) {
     redraw_all(labels.unwrap_or_default());
 }
 
-/// Runs when the game updates a slider's state. A slider that becomes selected
-/// out of sight, by the arrow keys, is scrolled to.
-unsafe extern "thiscall" fn slider_state(slider: *mut u8, state: usize) -> u32 {
-    let selected = read::<u8>(slider, 0xC8) & 1;
-    let result = original::<Method1>(&STATE)(slider, state);
-    if selected == 0 && read::<u8>(slider, 0xC8) & 1 != 0 {
-        // nothing of the game's is called with the view locked
-        let scroll = lock(&VIEW).as_ref().and_then(|view| {
-            let &(_, row) = view.sliders.iter().find(|s| s.0 == slider as usize)?;
-            let offset = page::reveal(row, view.offset, on_page().len());
-            (offset != view.offset).then_some((view.controls as *mut u8, offset))
-        });
-        if let Some((controls, offset)) = scroll {
-            scroll_to(offset);
-            if let Some(bar) = find_widget(controls, page::SCROLL) {
-                set_value(bar, offset as f32);
-            }
+/// The control the arrow keys or the mouse selected last.
+static SELECTED: AtomicUsize = AtomicUsize::new(0);
+
+/// Runs after a control has taken its new state from its focus node. One that
+/// has just been selected out of sight, by the arrow keys, is scrolled to.
+unsafe fn selected(widget: *mut u8, node: usize) {
+    if read::<u8>(node as *const u8, 0x4C) & 8 == 0 {
+        let _ = SELECTED.compare_exchange(widget as usize, 0, Relaxed, Relaxed);
+        return;
+    }
+    if SELECTED.swap(widget as usize, Relaxed) == widget as usize {
+        return;
+    }
+    // nothing of the game's is called with the view locked
+    let scroll = lock(&VIEW).as_ref().and_then(|view| {
+        let &(_, row) = view.controls_by_row.iter().find(|c| c.0 == widget as usize)?;
+        let offset = page::reveal(row, view.offset, &kinds());
+        (offset != view.offset).then_some((view.controls as *mut u8, offset))
+    });
+    if let Some((controls, offset)) = scroll {
+        scroll_to(offset);
+        if let Some(bar) = find_widget(controls, page::SCROLL) {
+            set_value(bar, offset as f32);
         }
     }
+}
+
+unsafe extern "thiscall" fn slider_state(slider: *mut u8, node: usize) -> u32 {
+    let result = original::<Method1>(&STATE)(slider, node);
+    selected(slider, node);
     result
+}
+
+unsafe extern "thiscall" fn tick_state(checkbox: *mut u8, node: usize) -> u32 {
+    let result = original::<Method1>(&TICK_STATE)(checkbox, node);
+    selected(checkbox, node);
+    result
+}
+
+/// Checkboxes take their state in a function of their own, found through one.
+unsafe fn hook_checkboxes(controls: *mut u8) {
+    static DONE: OnceLock<bool> = OnceLock::new();
+    DONE.get_or_init(|| {
+        find_widget(controls, "B_InvertMouse").is_some_and(|checkbox| {
+            let target = method(checkbox, 16) as *mut _;
+            hooks::create_at(target, tick_state as *const (), &TICK_STATE) && hooks::enable()
+        })
+    });
 }
 
 /// How far down the page the cursor was last seen.
@@ -461,6 +569,9 @@ unsafe extern "thiscall" fn bind_page(controls: *mut u8) -> u32 {
             redraw_all(arrange(view));
         }
         let ready = view.is_some();
+        if ready {
+            hook_checkboxes(controls);
+        }
         BAR.store(find_widget(controls, page::SCROLL).map_or(0, |bar| bar as usize), Relaxed);
         *lock(&VIEW) = view;
         if let Some(bar) = find_widget(controls, page::SCROLL).filter(|_| ready) {
@@ -482,22 +593,33 @@ unsafe extern "thiscall" fn page_event(controls: *mut u8, event: usize) -> u32 {
         }
     }
     for (i, mine) in on_page().iter().enumerate() {
-        let name = page::slider_name(i);
-        if id == crc32(&name) {
-            if let Some(slider) = find_widget(controls, &name) {
-                let percent = read::<f32>(slider, 0x8C).round();
-                (mine.set)(percent);
+        let name = page::control_name(i, mine.control.kind());
+        if id != crc32(&name) {
+            continue;
+        }
+        let Some(widget) = find_widget(controls, &name) else { continue };
+        match mine.control {
+            Control::Slider(_, set) => {
+                let percent = read::<f32>(widget, 0x8C).round();
+                set(percent);
                 show_number(controls, i, percent as u32);
-                return 1;
+            }
+            Control::Checkbox(_, set) => {
+                // the game has already ticked or cleared the box
+                let Some(entry) = find_entry(controls, &name) else { continue };
+                let checked = read::<u8>(entry, 0x50) != 0;
+                set(u8::from(checked));
+                show_state(controls, i, checked);
             }
         }
+        return 1;
     }
     original::<Method1>(&EVENT)(controls, event)
 }
 
 unsafe fn hook() -> Result<(), String> {
     // functions that are only called
-    for (pattern, address) in [(FIND_WIDGET, &FIND), (SET_SLIDER, &SET_VALUE), (SET_TEXT, &ASSIGN)] {
+    for (pattern, address) in [(FIND_WIDGET, &FIND), (SET_SLIDER, &SET_VALUE), (SET_TEXT, &ASSIGN), (LOCALIZE, &TEXT)] {
         address.store(signature::locate(pattern)? as usize, Relaxed);
     }
     for (pattern, detour, address) in [

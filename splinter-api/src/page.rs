@@ -1,9 +1,10 @@
-//! Adds mods' sliders to the game's keyboard and mouse settings.
+//! Adds mods' settings to the game's keyboard and mouse settings.
 //!
 //! The menu pages are binary files in the game's data. The one with the settings
-//! is edited in memory as the game loads it: the three widgets of the mouse
-//! sensitivity slider are copied for each mod setting, the original moves up, and
-//! the list of key bindings above shows fewer rows to make room. With more rows
+//! is edited in memory as the game loads it: the widgets of the mouse sensitivity
+//! slider, or of the "invert mouse" checkbox, are copied for each mod setting,
+//! the slider moves up, and the list of key bindings above shows fewer rows to
+//! make room. With more rows
 //! than fit between that list and the buttons, a scrollbar is added, and the menu
 //! hooks move the rows while the game runs. Widgets are identified by a type
 //! number and the CRC-32 of their name, and positions are 16-bit coordinates on a
@@ -23,6 +24,11 @@ const SLIDER_TYPE: u32 = 12;
 const LINE_TYPE: u32 = 5;
 const CHECKBOX_TYPE: u32 = 3;
 const LIST_TYPE: u32 = 10;
+const BUTTON_TYPE: u32 = 2;
+/// A widget that only marks an area of the screen.
+const AREA_TYPE: u32 = 0;
+/// The unnamed one the file keeps between "invert mouse" and its box.
+const INVERT_AREA: u32 = 0x8efd_67a5;
 
 /// The separator above the sensitivity slider, and the one after it. They have
 /// no names in the game's code, only these hashes.
@@ -58,6 +64,8 @@ const CHECKBOX: u32 = crc32("B_InvertMouse");
 /// The height of a slider's row, and how far the original slider moves up.
 pub const ROW_HEIGHT: u16 = 55;
 const SHIFT: u16 = ROW_HEIGHT;
+/// How much lower the file has "invert mouse" than a setting's name.
+const INVERT_DROP: i32 = 375 - 319;
 /// Added to the height of a widget to put it out of sight.
 pub const HIDDEN: u16 = 1000;
 /// Rows of key bindings shown, down from 14.
@@ -68,6 +76,24 @@ const LISTS: [&str; 5] =
 /// The scrollbar of the settings rows.
 pub const SCROLL: &str = "S_ModScroll";
 const SCROLL_TRACK: &str = "P_ModScrollTrack";
+
+/// The button below the settings, where the down arrow goes from the last one.
+const BELOW: u32 = crc32("B_Joystick");
+
+/// What sort of control a mod setting has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Slider,
+    Checkbox,
+}
+
+/// The name of the control of a mod setting.
+pub fn control_name(setting: usize, kind: Kind) -> String {
+    match kind {
+        Kind::Slider => slider_name(setting),
+        Kind::Checkbox => format!("B_ModCheckbox{setting}"),
+    }
+}
 
 /// The names of the widgets of a mod setting, numbered from 0.
 pub fn slider_name(setting: usize) -> String {
@@ -128,10 +154,11 @@ pub struct Widget {
     pub shape: Shape,
 }
 
-/// Every widget that moves when the area scrolls, for `settings` mod settings.
-pub fn widgets(settings: usize) -> Vec<Widget> {
+/// Every widget that moves when the area scrolls, with these mod settings.
+pub fn widgets(kinds: &[Kind]) -> Vec<Widget> {
     use Part::*;
     use Shape::{Box, Point};
+    let settings = kinds.len();
     let values = Box(if last_offset(settings) > 0 { 564 - NARROWER } else { 564 });
     let mut all = Vec::new();
     let mut row = |row, parts: &[(Part, u32, Shape)]| {
@@ -143,12 +170,17 @@ pub fn widgets(settings: usize) -> Vec<Widget> {
         (Control, crc32("S_Sensitivity"), Point(56)),
         (Control, crc32("L_SensitivityValue"), values),
     ]);
-    for i in 0..settings {
+    for (i, &kind) in kinds.iter().enumerate() {
+        // where the slider is, or the box of a checkbox, and the value beside it
+        let (control, value) = match kind {
+            Kind::Slider => (Point(56), values),
+            Kind::Checkbox => (Point(530), Box(552)),
+        };
         row(i + 1, &[
             (Line, crc32(&line_name(i)), Box(53)),
             (Name, crc32(&label_name(i)), Box(56)),
-            (Control, crc32(&slider_name(i)), Point(56)),
-            (Control, crc32(&value_name(i)), values),
+            (Control, crc32(&control_name(i, kind)), control),
+            (Control, crc32(&value_name(i)), value),
         ]);
     }
     // its separator stays: there is always one in that place
@@ -181,14 +213,19 @@ const fn home(row: usize, settings: usize) -> usize {
     }
 }
 
+/// Whether a row is only as tall as the half row: a checkbox.
+fn short(row: usize, kinds: &[Kind]) -> bool {
+    row == kinds.len() + 1 || row.checked_sub(1).and_then(|i| kinds.get(i)) == Some(&Kind::Checkbox)
+}
+
 /// The place a widget has when the area is scrolled down `offset` rows, or `None`
-/// when it is out of sight. The half row has room for the whole of "invert
-/// mouse", and only for the name of anything else.
-fn place(row: usize, part: Part, offset: usize, settings: usize) -> Option<usize> {
+/// when it is out of sight. The half row has room for the whole of a checkbox,
+/// and only for the name of a slider.
+fn place(row: usize, part: Part, offset: usize, kinds: &[Kind]) -> Option<usize> {
     let place = row.checked_sub(offset)?;
     let shown = match place {
         0 | 1 => true,
-        2 => row == settings + 1 || part != Part::Control,
+        2 => short(row, kinds) || part != Part::Control,
         _ => false,
     };
     shown.then_some(place)
@@ -196,24 +233,24 @@ fn place(row: usize, part: Part, offset: usize, settings: usize) -> Option<usize
 
 /// The height to give a widget when the area is scrolled down `offset` rows, from
 /// the height the file gave it.
-pub fn height(file: u16, row: usize, part: Part, offset: usize, settings: usize) -> u16 {
+pub fn height(file: u16, row: usize, part: Part, offset: usize, kinds: &[Kind]) -> u16 {
     // the file puts some widgets out of sight to begin with
     let base = i32::from(file % HIDDEN);
-    let at_home = home(row, settings) as i32;
-    match place(row, part, offset, settings) {
+    let at_home = home(row, kinds.len()) as i32;
+    match place(row, part, offset, kinds) {
         Some(place) => (base + (place as i32 - at_home) * i32::from(ROW_HEIGHT)) as u16,
         None => file % HIDDEN + HIDDEN,
     }
 }
 
 /// Where to scroll to so that a row's control is in sight.
-pub fn reveal(row: usize, offset: usize, settings: usize) -> usize {
-    if place(row, Part::Control, offset, settings).is_some() {
+pub fn reveal(row: usize, offset: usize, kinds: &[Kind]) -> usize {
+    if place(row, Part::Control, offset, kinds).is_some() {
         offset
     } else if row < offset {
         row
     } else {
-        row.saturating_sub(1).min(last_offset(settings))
+        row.saturating_sub(1).min(last_offset(kinds.len()))
     }
 }
 
@@ -358,10 +395,10 @@ fn short_bar(file: &[u8]) -> Option<(usize, Vec<u8>)> {
     Some((end, page))
 }
 
-/// The settings page with a slider for each of `titles` added, or `None` if the
-/// file is not laid out as expected.
-pub fn add_sliders(file: &[u8], titles: &[String]) -> Option<Vec<u8>> {
-    let settings = titles.len();
+/// The settings page with each of `added` settings, a title and a sort of
+/// control, or `None` if the file is not laid out as expected.
+pub fn add_settings(file: &[u8], added: &[(String, Kind)]) -> Option<Vec<u8>> {
+    let settings = added.len();
     if settings == 0 {
         return Some(file.to_vec());
     }
@@ -371,8 +408,10 @@ pub fn add_sliders(file: &[u8], titles: &[String]) -> Option<Vec<u8>> {
     let header = [&crc32("P_Controls_keyboard").to_le_bytes()[..], &[10, 0, 0, 0, 0, 0, 0, 0]].concat();
     let start = find(file, &header)?;
     let page = &file[start..];
-    let added = u32::try_from(settings).ok()?.checked_mul(4)? + u32::from(scrolls);
-    let count = u32::from_le_bytes(page.get(header.len()..header.len() + 4)?.try_into().ok()?) + added;
+    // a line, a name, a control and a value each, and a checkbox an area too
+    let areas = added.iter().filter(|s| s.1 == Kind::Checkbox).count();
+    let more = u32::try_from(settings * 4 + areas).ok()? + u32::from(scrolls);
+    let count = u32::from_le_bytes(page.get(header.len()..header.len() + 4)?.try_into().ok()?) + more;
 
     let line = widget(page, LINE_TYPE, LINE_ABOVE)?;
     let line_end = widget(page, LINE_TYPE, LINE_ABOVE_NEXT)?;
@@ -411,26 +450,58 @@ pub fn add_sliders(file: &[u8], titles: &[String]) -> Option<Vec<u8>> {
     }
     let (old_slider, old_value) = (&old_slider[..], &old_value[..]);
 
+    // the "invert mouse" row: its name, box and ON or OFF
+    let checkbox = end + widget(&page[end..], CHECKBOX_TYPE, CHECKBOX)?;
+    let invert_value = end + widget(&page[end..], LABEL_TYPE, crc32("L_InvertMouseValue"))?;
+    let below = end + widget(&page[end..], BUTTON_TYPE, BELOW)?;
+    if !(end < checkbox && checkbox < invert_value && invert_value < below) {
+        return None;
+    }
+    let (old_name, old_box, old_state) = (&page[end..checkbox], &page[checkbox..invert_value], &page[invert_value..below]);
+
     // the arrow keys go down the rows in order, and from the last to the checkbox
     let list = crc32("Lst_ControlItemA");
     let original = crc32("S_Sensitivity");
-    let sliders: Vec<u32> = (0..settings).map(|i| crc32(&slider_name(i))).collect();
+    let controls: Vec<u32> = added.iter().enumerate().map(|(i, s)| crc32(&control_name(i, s.1))).collect();
     let mut moved_slider = moved(old_slider, &[56, 345], &[1], -i32::from(SHIFT))?;
-    relink(&mut moved_slider, CHECKBOX, sliders[0])?;
+    relink(&mut moved_slider, CHECKBOX, controls[0])?;
 
     let mut rows = Vec::new();
-    for (i, title) in titles.iter().enumerate() {
+    for (i, (title, kind)) in added.iter().enumerate() {
         // the first takes the original's place; the others wait out of sight
         let by = if i == 0 { 0 } else { i32::from(HIDDEN) };
-        let mut label = renamed(old_label, &label_name(i));
-        replace(&mut label, &text("_MOUSE SENSITIVITY_"), &text(title))?;
-        let mut slider = renamed(old_slider, &slider_name(i));
-        relink(&mut slider, CHECKBOX, sliders.get(i + 1).copied().unwrap_or(CHECKBOX))?;
-        relink(&mut slider, list, if i == 0 { original } else { sliders[i - 1] })?;
+        let above = if i == 0 { original } else { controls[i - 1] };
+        let next = controls.get(i + 1).copied().unwrap_or(CHECKBOX);
         rows.extend(moved(&renamed(old_line, &line_name(i)), &[53, 588, 315, 316], &[2, 3], by)?);
-        rows.extend(moved(&label, &[56, 347, 319, 339], &[2, 3], by)?);
-        rows.extend(moved(&slider, &[56, 345], &[1], by)?);
-        rows.extend(moved(&renamed(old_value, &value_name(i)), &number, &[2, 3], by)?);
+        match kind {
+            Kind::Slider => {
+                let mut label = renamed(old_label, &label_name(i));
+                replace(&mut label, &text("_MOUSE SENSITIVITY_"), &text(title))?;
+                let mut slider = renamed(old_slider, &slider_name(i));
+                relink(&mut slider, CHECKBOX, next)?;
+                relink(&mut slider, list, above)?;
+                rows.extend(moved(&label, &[56, 347, 319, 339], &[2, 3], by)?);
+                rows.extend(moved(&slider, &[56, 345], &[1], by)?);
+                rows.extend(moved(&renamed(old_value, &value_name(i)), &number, &[2, 3], by)?);
+            }
+            Kind::Checkbox => {
+                // the game's is lower down the page than the row it goes in
+                let by = by - INVERT_DROP;
+                let mut label = renamed(old_name, &label_name(i));
+                let area = widget(&label, AREA_TYPE, INVERT_AREA)?;
+                label[area + 4..area + 8].copy_from_slice(&crc32(&format!("A_ModCheckboxArea{i}")).to_le_bytes());
+                replace(&mut label, &text("_INVERT MOUSE_"), &text(title))?;
+                // it slides in from a unit to the right
+                label = moved(&label, &[56, 347, 375, 395], &[2, 3], by)?;
+                label = moved(&label, &[57, 347, 375, 395], &[2, 3], by)?;
+                let mut tick = renamed(old_box, &control_name(i, *kind));
+                relink(&mut tick, BELOW, next)?;
+                relink(&mut tick, original, above)?;
+                rows.extend(label);
+                rows.extend(moved(&tick, &[530, 382], &[1], by)?);
+                rows.extend(moved(&renamed(old_state, &value_name(i)), &[552, 584, 377, 398], &[2, 3], by)?);
+            }
+        }
     }
     if scrolls {
         // the key list's scrollbar, copied and moved beside the rows; it ends
@@ -444,14 +515,13 @@ pub fn add_sliders(file: &[u8], titles: &[String]) -> Option<Vec<u8>> {
         rows.extend(scroll);
     }
 
-    let checkbox = end + widget(&page[end..], CHECKBOX_TYPE, CHECKBOX)?;
     let mut rest = page[end..checkbox].to_vec();
     // the checkbox's own link up is the first one after it starts
     let up = [&[1][..], &original.to_le_bytes()].concat();
     let at = checkbox + find(&page[checkbox..], &up)?;
     rest.extend(&page[checkbox..at]);
     rest.push(1);
-    rest.extend(sliders[settings - 1].to_le_bytes());
+    rest.extend(controls[settings - 1].to_le_bytes());
     rest.extend(&page[at + up.len()..]);
 
     let up_by = -i32::from(SHIFT);
@@ -519,8 +589,13 @@ mod tests {
         let around = [BAR.to_le_bytes().to_vec(), links(&[crc32("Lst_ControlItemA"), CHECKBOX])].concat();
         page.extend(record(SLIDER_TYPE, crc32("S_Sensitivity"), &[words(&[56, 345]), around].concat()));
         page.extend(record(LABEL_TYPE, crc32("L_SensitivityValue"), &words(&[564, 584, 342, 362])));
-        page.extend(record(LABEL_TYPE, crc32("L_InvertMouse"), &[]));
-        page.extend(record(CHECKBOX_TYPE, CHECKBOX, &links(&[crc32("S_Sensitivity"), 7])));
+        let slides = [words(&[56, 347, 375, 395]), words(&[57, 347, 375, 395]), text("_INVERT MOUSE_")].concat();
+        page.extend(record(LABEL_TYPE, crc32("L_InvertMouse"), &slides));
+        page.extend(record(AREA_TYPE, INVERT_AREA, &[]));
+        let tick = [words(&[530, 382]), links(&[crc32("S_Sensitivity"), BELOW])].concat();
+        page.extend(record(CHECKBOX_TYPE, CHECKBOX, &tick));
+        page.extend(record(LABEL_TYPE, crc32("L_InvertMouseValue"), &words(&[552, 584, 377, 398])));
+        page.extend(record(BUTTON_TYPE, BELOW, &[]));
         page.extend([1, TRACK, 10, 0, 1].map(u32::to_le_bytes).concat());
         page.extend(words(&[0xFFFF, 14, 0, 188]));
         // the slider's bar
@@ -537,8 +612,16 @@ mod tests {
         assert_eq!(crc32("S_Sensitivity"), 0xe450_494c);
     }
 
-    fn titles(count: usize) -> Vec<String> {
-        (0..count).map(|i| format!("SETTING {i}")).collect()
+    fn of(kinds: &[Kind]) -> Vec<(String, Kind)> {
+        kinds.iter().enumerate().map(|(i, &kind)| (format!("SETTING {i}"), kind)).collect()
+    }
+
+    fn titles(count: usize) -> Vec<(String, Kind)> {
+        of(&vec![Kind::Slider; count])
+    }
+
+    fn sliders(count: usize) -> Vec<Kind> {
+        vec![Kind::Slider; count]
     }
 
     fn number(data: &[u8], at: usize) -> u32 {
@@ -562,12 +645,12 @@ mod tests {
 
     #[test]
     fn no_settings_leave_the_page_as_it_was() {
-        assert_eq!(add_sliders(&page(), &[]), Some(page()));
+        assert_eq!(add_settings(&page(), &[]), Some(page()));
     }
 
     #[test]
     fn one_setting_fits_without_a_scrollbar() {
-        let out = add_sliders(&page(), &titles(1)).unwrap();
+        let out = add_settings(&page(), &titles(1)).unwrap();
         assert_eq!(number(&out, 0), 0);
         assert_eq!(number(&out, 19 * 4), 19 + SPARE);
         assert_eq!(number(&out, POOLS * 4), POOLS as u32 + 1);
@@ -590,7 +673,7 @@ mod tests {
     #[test]
     fn several_settings_get_a_scrollbar() {
         for count in [2, 5] {
-            let out = add_sliders(&page(), &titles(count)).unwrap();
+            let out = add_settings(&page(), &titles(count)).unwrap();
             let n = count as u32;
             assert_eq!(number(&out, 19 * 4), 19 + SPARE * (n + 1));
             assert_eq!(number(&out, POOLS * 4), POOLS as u32 + 3);
@@ -614,7 +697,7 @@ mod tests {
 
     #[test]
     fn puts_the_sliders_in_the_arrow_key_order() {
-        let out = add_sliders(&page(), &titles(3)).unwrap();
+        let out = add_settings(&page(), &titles(3)).unwrap();
         let after = |kind, id, skip: usize| {
             let at = widget(&out, kind, id).unwrap() + 8 + skip;
             out[at..at + 10].to_vec()
@@ -625,15 +708,44 @@ mod tests {
         assert_eq!(after(SLIDER_TYPE, a, 8), links(&[original, b]));
         assert_eq!(after(SLIDER_TYPE, b, 8), links(&[a, c]));
         assert_eq!(after(SLIDER_TYPE, c, 8), links(&[b, CHECKBOX]));
-        assert_eq!(after(CHECKBOX_TYPE, CHECKBOX, 0), links(&[c, 7]));
+        assert_eq!(after(CHECKBOX_TYPE, CHECKBOX, 4), links(&[c, BELOW]));
+    }
+
+    #[test]
+    fn a_checkbox_setting_is_built_from_the_games() {
+        let kinds = [Kind::Slider, Kind::Checkbox, Kind::Checkbox];
+        let out = add_settings(&page(), &of(&kinds)).unwrap();
+        // a line, name, box, state and area each, four for the slider, one scrollbar
+        assert_eq!(widgets_on_page(&out), 41 + 4 + 5 * 2 + 1);
+        assert!(widget(&out, AREA_TYPE, crc32("A_ModCheckboxArea2")).is_some());
+        for name in ["B_ModCheckbox1", "B_ModCheckbox2"] {
+            assert!(widget(&out, CHECKBOX_TYPE, crc32(name)).is_some(), "{name}");
+        }
+        // waiting out of sight, both places it slides between
+        assert!(find(&out, &words(&[56, 347, 319 + HIDDEN, 339 + HIDDEN])).is_some());
+        assert!(find(&out, &words(&[57, 347, 319 + HIDDEN, 339 + HIDDEN])).is_some());
+        assert!(find(&out, &words(&[530, 326 + HIDDEN])).is_some());
+        assert!(find(&out, &words(&[552, 584, 321 + HIDDEN, 342 + HIDDEN])).is_some());
+        // the game's own stays where it was
+        assert!(find(&out, &words(&[530, 382])).is_some());
+        let at = widget(&out, CHECKBOX_TYPE, crc32("B_ModCheckbox1")).unwrap() + 12;
+        assert_eq!(out[at..at + 10], links(&[crc32(&slider_name(0)), crc32("B_ModCheckbox2")]));
+    }
+
+    #[test]
+    fn a_first_checkbox_setting_takes_the_row_under_the_sensitivity() {
+        let out = add_settings(&page(), &of(&[Kind::Checkbox])).unwrap();
+        assert!(find(&out, &words(&[530, 326])).is_some());
+        assert!(find(&out, &words(&[552, 584, 321, 342])).is_some());
     }
 
     /// The rows in sight at a scroll position, and whether each has its control.
     fn seen(offset: usize, settings: usize) -> Vec<(usize, usize, bool)> {
+        let kinds = sliders(settings);
         (0..settings + 2)
             .filter_map(|row| {
-                place(row, Part::Name, offset, settings)
-                    .map(|at| (at, row, place(row, Part::Control, offset, settings).is_some()))
+                place(row, Part::Name, offset, &kinds)
+                    .map(|at| (at, row, place(row, Part::Control, offset, &kinds).is_some()))
             })
             .collect()
     }
@@ -653,8 +765,9 @@ mod tests {
     fn a_widget_is_in_sight_only_when_its_row_is() {
         for settings in [2, 4] {
             for (row, offset) in (0..settings + 2).flat_map(|row| (0..=last_offset(settings)).map(move |o| (row, o))) {
-                let visible = place(row, Part::Control, offset, settings).is_some();
-                assert_eq!(height(345, row, Part::Control, offset, settings) < HIDDEN, visible, "row {row} at {offset}");
+                let kinds = sliders(settings);
+                let visible = place(row, Part::Control, offset, &kinds).is_some();
+                assert_eq!(height(345, row, Part::Control, offset, &kinds) < HIDDEN, visible, "row {row} at {offset}");
             }
         }
     }
@@ -669,27 +782,31 @@ mod tests {
 
     #[test]
     fn a_widget_is_at_the_height_of_its_place() {
+        let three = sliders(3);
         // the slider of row 2, which the file leaves out of sight below row 1's
-        assert_eq!(height(345 + HIDDEN, 2, Part::Control, 1, 3), 345);
-        assert_eq!(height(345 + HIDDEN, 2, Part::Control, 2, 3), 290);
+        assert_eq!(height(345 + HIDDEN, 2, Part::Control, 1, &three), 345);
+        assert_eq!(height(345 + HIDDEN, 2, Part::Control, 2, &three), 290);
         // the name in the half row
-        assert_eq!(height(319 + HIDDEN, 2, Part::Name, 0, 3), 374);
+        assert_eq!(height(319 + HIDDEN, 2, Part::Name, 0, &three), 374);
         // the game's own slider, at the top
-        assert_eq!(height(290, 0, Part::Control, 0, 3), 290);
+        assert_eq!(height(290, 0, Part::Control, 0, &three), 290);
     }
 
     #[test]
     fn scrolls_only_as_far_as_the_selected_row_needs() {
-        assert_eq!(reveal(1, 0, 3), 0);
-        assert_eq!(reveal(2, 0, 3), 1);
-        assert_eq!(reveal(3, 1, 3), 2);
-        assert_eq!(reveal(0, 2, 3), 0);
-        assert_eq!(reveal(1, 2, 3), 1);
-        assert_eq!(reveal(4, 0, 3), 2);
+        let three = sliders(3);
+        assert_eq!(reveal(1, 0, &three), 0);
+        assert_eq!(reveal(2, 0, &three), 1);
+        assert_eq!(reveal(3, 1, &three), 2);
+        assert_eq!(reveal(0, 2, &three), 0);
+        assert_eq!(reveal(1, 2, &three), 1);
+        assert_eq!(reveal(4, 0, &three), 2);
+        // a checkbox shows whole in the half row, so nothing has to move
+        assert_eq!(reveal(2, 0, &[Kind::Slider, Kind::Checkbox, Kind::Slider]), 0);
     }
 
     #[test]
     fn leaves_an_unexpected_page_alone() {
-        assert_eq!(add_sliders(&page()[..100], &titles(1)), None);
+        assert_eq!(add_settings(&page()[..100], &titles(1)), None);
     }
 }
