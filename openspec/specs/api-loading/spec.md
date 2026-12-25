@@ -32,11 +32,19 @@ A mod SHALL log that SplinterAPI is missing and leave the game unchanged.
 - **THEN** the game starts and plays normally and the mod's log names the missing file
 
 ### Requirement: Only requested parts of the game are hooked
-The API SHALL change a part of the game only when a loaded mod has asked for the feature that needs it.
+The API SHALL change a part of the game only when a loaded mod has asked for the feature that needs it. Keeping videos
+visible is the one exception.
 
 #### Scenario: Only menu mouse installed
 - **WHEN** the game runs with SplinterAPI and menu mouse alone
 - **THEN** no network, file, keyboard or drawing functions are hooked
+
+### Requirement: Videos stay visible
+The API SHALL stop Windows from covering the game's window with its "(Not Responding)" picture, with or without mods.
+
+#### Scenario: New solo game
+- **WHEN** the intro video of a new solo game is playing and the player has pressed a key
+- **THEN** the video keeps being shown until the mission loads
 
 ### Requirement: An unsupported game degrades by feature
 A feature the API cannot provide in the running game SHALL be reported as unavailable to the mod and logged, without
