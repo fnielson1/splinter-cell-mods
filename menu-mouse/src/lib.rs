@@ -41,7 +41,9 @@ pub extern "system" fn InitializeASI() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
         let files = settings::load();
-        let api = match unsafe { load(files) } {
+        settings::log(concat!("--- MenuMouse ", env!("CARGO_PKG_VERSION")));
+        // 1.0 has everything this mod uses
+        let api = match unsafe { load(files, 0) } {
             Ok(api) => api,
             Err(message) => return settings::log(&message),
         };

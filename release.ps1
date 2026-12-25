@@ -1,0 +1,35 @@
+# Publishes the zip that `build.ps1 -Tag` made as the release for that tag. Run by
+# the release workflow. -NotesOnly prints the notes and publishes nothing.
+param([Parameter(Mandatory)][string]$Tag, [switch]$NotesOnly)
+$ErrorActionPreference = 'Stop'
+
+$part, $version = $Tag -split '-v', 2
+# what goes into each part, and so what its notes list changes to
+$info = @{
+    splinterapi = @{ Name = 'SplinterAPI'; Folder = 'splinter-api'; Paths = 'splinter-api', 'splinter-api-sdk', 'asi-loader' }
+    ipoverlay   = @{ Name = 'IPOverlay';   Folder = 'ip-overlay';   Paths = 'ip-overlay', 'splinter-api-sdk' }
+    menumouse   = @{ Name = 'MenuMouse';   Folder = 'menu-mouse';   Paths = 'menu-mouse', 'splinter-api-sdk' }
+}[$part]
+if (-not $info) { throw "No part for the tag $Tag" }
+
+Set-Location $PSScriptRoot
+$previous = git tag --list "$part-v*" --sort=-v:refname | Where-Object { $_ -ne $Tag } | Select-Object -First 1
+$notes = @()
+if ($previous) {
+    $notes += "## Changes since $previous", ''
+    $notes += git log --no-merges '--format=- %s' "$previous..HEAD" -- $info.Paths
+    $notes += ''
+}
+# the part's README says how to install it and which SplinterAPI it needs
+$notes += '```text'
+$notes += Get-Content (Join-Path $info.Folder 'README.txt') -Encoding UTF8
+$notes += '```'
+
+if ($NotesOnly) { return $notes }
+
+$file = Join-Path $PSScriptRoot 'dist\release-notes.md'
+$notes | Set-Content $file -Encoding UTF8
+# everyone needs SplinterAPI, so it is the one marked Latest
+$latest = if ($part -eq 'splinterapi') { '--latest' } else { '--latest=false' }
+gh release create $Tag "dist\$($info.Name)-$version.zip" --verify-tag --title "$($info.Name) $version" --notes-file $file $latest
+if ($LASTEXITCODE -ne 0) { throw 'gh release create failed.' }
