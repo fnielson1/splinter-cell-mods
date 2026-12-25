@@ -1,7 +1,7 @@
 //! Worker thread that collects the addresses and sockets once a second.
 
-use crate::draw::FRAMES;
-use crate::hook::{CALLS, HEARD, PEERS};
+use crate::redirect::{CALLS, HEARD, PEERS};
+use crate::screen::FRAMES;
 use crate::settings::{self, log, wide};
 use crate::{lock, DISPLAY, NETWORK_ACTIVE};
 use std::collections::{BTreeMap, BTreeSet};

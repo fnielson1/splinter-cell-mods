@@ -1,5 +1,17 @@
 //! Finds a function in the game by its first bytes.
 
+use std::ffi::c_void;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+
+/// Where the game's function that starts like `pattern` is.
+pub fn locate(pattern: &str) -> Result<*mut c_void, String> {
+    let code = unsafe { code_section(GetModuleHandleW(std::ptr::null()) as *const u8) }
+        .ok_or("the game has no .text section")?;
+    find_only(code, &parse(pattern))
+        .map(|offset| code[offset..].as_ptr() as *mut c_void)
+        .ok_or_else(|| "a game function was not found: unsupported game version".to_string())
+}
+
 /// Turns "8b f9 ??" into bytes, with `None` where any byte matches.
 pub fn parse(text: &str) -> Vec<Option<u8>> {
     text.split_whitespace().map(|b| u8::from_str_radix(b, 16).ok()).collect()

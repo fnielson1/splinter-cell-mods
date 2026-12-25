@@ -1,0 +1,98 @@
+//! SplinterAPI: the mod that does the hooking in Splinter Cell Chaos Theory for
+//! other mods.
+//!
+//! A mod loads this file, asks `SplinterAPI_Get` for the table of functions and
+//! registers what it wants from them. Registering is what gets a part of the game
+//! hooked. Menu features are hooked at once, because the game reads its menus
+//! early; network, file and keyboard hooks wait until the game creates Direct3D.
+
+mod draw;
+mod hooks;
+mod keyboard;
+mod maps;
+mod menu;
+mod mouse;
+mod net;
+mod page;
+mod signature;
+
+use splinter_api_sdk::*;
+use std::sync::{Mutex, MutexGuard, Once, OnceLock};
+
+static FILES: OnceLock<Files> = OnceLock::new();
+
+fn log(message: &str) {
+    if let Some(files) = FILES.get() {
+        files.log(message);
+    }
+}
+
+/// A panic elsewhere must not leave anything stuck, so poisoning is ignored.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Registered callbacks. They are copied out before being called, so that a
+/// callback may call back into the API.
+struct Callbacks<T>(Mutex<Vec<T>>);
+
+impl<T: Copy> Callbacks<T> {
+    const fn new() -> Self {
+        Callbacks(Mutex::new(Vec::new()))
+    }
+
+    fn add(&self, callback: T) {
+        lock(&self.0).push(callback);
+    }
+
+    fn all(&self) -> Vec<T> {
+        lock(&self.0).clone()
+    }
+
+    fn any(&self) -> bool {
+        !lock(&self.0).is_empty()
+    }
+}
+
+static TABLE: Table = Table {
+    major: MAJOR,
+    minor: MINOR,
+    size: std::mem::size_of::<Table>() as u32,
+    panel_create: draw::panel_create,
+    panel_set: draw::panel_set,
+    on_frame: draw::on_frame,
+    capture_create: keyboard::capture_create,
+    capture_set: keyboard::capture_set,
+    on_network: net::on_network,
+    on_map: maps::on_map,
+    on_mouse: mouse::on_mouse,
+    add_slider: menu::add_slider,
+};
+
+/// # Safety
+/// The two pointers must be null or writable. Must not be called under the
+/// loader lock.
+#[export_name = "SplinterAPI_Get"]
+pub unsafe extern "system" fn get(
+    major: u32,
+    minor: u32,
+    installed_major: *mut u32,
+    installed_minor: *mut u32,
+) -> *const Table {
+    static STARTED: Once = Once::new();
+    STARTED.call_once(|| {
+        // the address is in this module, which also keeps it loaded
+        let _ = FILES.set(Files::of(get as *const ()));
+        log("--- SplinterAPI loaded");
+    });
+    if !installed_major.is_null() && !installed_minor.is_null() {
+        *installed_major = MAJOR;
+        *installed_minor = MINOR;
+    }
+    if compatible((MAJOR, MINOR), (major, minor)) {
+        &TABLE
+    } else {
+        log(&format!("refused a mod that needs version {major}.{minor}; this is {MAJOR}.{MINOR}"));
+        std::ptr::null()
+    }
+}

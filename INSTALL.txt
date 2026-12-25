@@ -9,7 +9,8 @@ Install
      Manage > Browse local files.
   3. Extract everything in this zip into that folder. Choose to merge folders
      if Windows asks. You should end up with System\d3d9.dll next to the
-     game's own files, and the mods in System\scripts.
+     game's own files, and the mods in System\scripts. SplinterAPI.asi there is
+     needed by the other mods, so keep it with them.
   4. Start the game as usual.
 
   d3d9.dll and d3d8.dll are Ultimate ASI Loader, which loads the mods. If
@@ -35,10 +36,12 @@ Use
 Uninstall
   Delete these from the game folder:
     System\d3d9.dll
+    System\scripts\SplinterAPI.asi and SplinterAPI.log
     System\scripts\ipoverlay.asi, ipoverlay.ini and ipoverlay.log
     System\scripts\MenuMouse.asi, MenuMouse.ini and MenuMouse.log
     Versus\System\d3d8.dll
     Versus\System\scripts
-    ipoverlay-README.txt, ipoverlay-THIRD-PARTY.txt
-    menumouse-README.txt, menumouse-THIRD-PARTY.txt
+    ipoverlay-README.txt
+    menumouse-README.txt
+    splinterapi-THIRD-PARTY.txt
     asiloader-LICENSE.txt, INSTALL.txt

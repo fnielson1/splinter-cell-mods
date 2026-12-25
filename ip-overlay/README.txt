@@ -15,6 +15,9 @@ Files added to the game (delete them to uninstall):
   Versus\System\scripts\ipoverlay.asi   and ipoverlay.ini   (versus)
   They are loaded by the ASI loader, System\d3d9.dll and Versus\System\d3d8.dll.
 
+It needs SplinterAPI.asi, from the same download, in the same scripts folders.
+Delete that only when no other mod uses it.
+
 Which address to give a friend:
   Same home network ........ Ethernet / Wi-Fi
   Tailscale or ZeroTier .... that adapter's address
@@ -22,5 +25,5 @@ Which address to give a friend:
                              is also needed; see section 6 of the game Readme)
 
 Troubleshooting: ipoverlay.log next to ipoverlay.asi records what the
-mod saw.
+mod saw, and SplinterAPI.log what was hooked for it.
 Source and build instructions: the splinter-cell-mods project.

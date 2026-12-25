@@ -22,7 +22,7 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 name = "ip-overlay"
 version = "0.1.0"
 dependencies = [
- "minhook",
+ "splinter-api-sdk",
  "windows-sys",
 ]
 
@@ -36,7 +36,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "menu-mouse"
 version = "0.1.0"
 dependencies = [
- "minhook",
+ "splinter-api-sdk",
  "windows-sys",
 ]
 
@@ -79,6 +79,22 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "splinter-api"
+version = "0.1.0"
+dependencies = [
+ "minhook",
+ "splinter-api-sdk",
+ "windows-sys",
+]
+
+[[package]]
+name = "splinter-api-sdk"
+version = "0.1.0"
+dependencies = [
+ "windows-sys",
+]
 
 [[package]]
 name = "syn"

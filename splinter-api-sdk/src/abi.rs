@@ -1,0 +1,107 @@
+//! The binary interface of SplinterAPI. A mod and SplinterAPI may be built at
+//! different times, so only C types and C calls cross between them, and the
+//! table only ever grows at its end within a major version.
+
+/// A change that breaks existing mods.
+pub const MAJOR: u32 = 1;
+/// Something added at the end of the table.
+pub const MINOR: u32 = 0;
+
+/// Whether an installed version serves a mod built for the wanted one.
+pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
+    installed.0 == wanted.0 && installed.1 >= wanted.1
+}
+
+/// An IPv4 address and port.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Endpoint {
+    pub ip: [u8; 4],
+    pub port: u16,
+}
+
+/// What a mod wants done with a packet the game is sending. Leaving `flags` zero
+/// lets it go as it is.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SendDecision {
+    /// Send it here instead, with `REPLACE`.
+    pub replace: Endpoint,
+    /// Also send a copy here, with `COPY`.
+    pub copy: Endpoint,
+    pub flags: u32,
+}
+
+pub const REPLACE: u32 = 1;
+pub const COPY: u32 = 2;
+
+/// Which of the game's network calls a callback comes from.
+pub const VIA_SENDTO: u32 = 0;
+pub const VIA_WSASENDTO: u32 = 1;
+pub const VIA_CONNECT: u32 = 2;
+pub const VIA_WSACONNECT: u32 = 3;
+pub const VIA_RECVFROM: u32 = 0;
+pub const VIA_WSARECVFROM: u32 = 1;
+pub const VIA_OVERLAPPED: u32 = 2;
+
+/// Mouse axes.
+pub const AXIS_X: u32 = 0;
+pub const AXIS_Y: u32 = 1;
+
+/// Runs on the render thread once per frame, before panels are drawn.
+pub type FrameFn = extern "system" fn();
+/// Takes a mouse movement in the menus and returns the one the cursor gets.
+pub type MouseFn = extern "system" fn(axis: u32, delta: f32) -> f32;
+/// A map was opened. `name` is its file name in lower case, not terminated.
+pub type MapFn = unsafe extern "system" fn(name: *const u16, len: usize, mission: u8);
+/// `to` is null when the call has no IPv4 destination. Only `redirectable` ones
+/// can be replaced or copied.
+pub type SendFn =
+    unsafe extern "system" fn(via: u32, to: *const Endpoint, redirectable: u8, decision: *mut SendDecision);
+/// May change the sender the game is told about.
+pub type ReceiveFn = unsafe extern "system" fn(via: u32, from: *mut Endpoint);
+/// `to` is null when the call has no IPv4 destination.
+pub type ConnectFn = unsafe extern "system" fn(via: u32, to: *const Endpoint);
+/// A slider runs from 0 to 200.
+pub type SliderGetFn = extern "system" fn() -> f32;
+pub type SliderSetFn = extern "system" fn(value: f32);
+
+/// The table `SplinterAPI_Get` returns. Functions that register something return
+/// false, or 0 for a handle, when the feature is unavailable in this game.
+#[repr(C)]
+pub struct Table {
+    pub major: u32,
+    pub minor: u32,
+    pub size: u32,
+    pub panel_create: extern "system" fn() -> u32,
+    /// Lines are separated by '\n'. No text hides the panel.
+    pub panel_set: unsafe extern "system" fn(panel: u32, text: *const u16, len: usize),
+    pub on_frame: extern "system" fn(callback: FrameFn) -> bool,
+    pub capture_create: extern "system" fn() -> u32,
+    pub capture_set: extern "system" fn(capture: u32, held: u8),
+    pub on_network:
+        extern "system" fn(send: Option<SendFn>, receive: Option<ReceiveFn>, connect: Option<ConnectFn>) -> bool,
+    pub on_map: extern "system" fn(callback: MapFn) -> bool,
+    pub on_mouse: extern "system" fn(callback: MouseFn) -> bool,
+    pub add_slider:
+        unsafe extern "system" fn(label: *const u16, len: usize, get: SliderGetFn, set: SliderSetFn) -> bool,
+}
+
+/// The one function SplinterAPI exports. Returns null for a version it cannot
+/// serve. The installed version is written either way.
+pub type GetFn =
+    unsafe extern "system" fn(major: u32, minor: u32, installed_major: *mut u32, installed_minor: *mut u32) -> *const Table;
+
+#[cfg(test)]
+mod tests {
+    use super::compatible;
+
+    #[test]
+    fn serves_the_same_major_and_an_equal_or_newer_minor() {
+        assert!(compatible((1, 0), (1, 0)));
+        assert!(compatible((1, 3), (1, 1)));
+        assert!(!compatible((1, 0), (1, 1)), "older than the mod needs");
+        assert!(!compatible((2, 0), (1, 0)));
+        assert!(!compatible((1, 0), (2, 0)));
+    }
+}

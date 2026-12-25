@@ -4,6 +4,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 
 | Mod | What it does |
 |---|---|
+| SplinterAPI | Does the hooking into the game for the other mods, which need it |
 | [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
 | [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
 
@@ -30,9 +31,19 @@ it to a GitHub release for that tag.
 
 ## Layout
 
-    ip-overlay    the IP overlay (an .asi plugin)
-    menu-mouse    the menu mouse mod (an .asi plugin)
-    asi-loader    packages Ultimate ASI Loader, which loads the mods
+    splinter-api      SplinterAPI (an .asi plugin)
+    splinter-api-sdk  what mods share with it: the interface, ini and log files
+    ip-overlay        the IP overlay (an .asi plugin)
+    menu-mouse        the menu mouse mod (an .asi plugin)
+    asi-loader        packages Ultimate ASI Loader, which loads the mods
 
 Every mod is an `.asi` plugin in the game's `scripts` folder. A new mod needs its
 own folder with a `build.ps1`, which `.\build.ps1` picks up.
+
+## Writing a mod
+
+A mod does not hook the game itself. It depends on `splinter-api-sdk`, calls
+`load` in `InitializeASI` and registers what it wants: text panels, frames,
+keyboard capture, network traffic, map changes, menu mouse movement or the one
+settings slider. See `menu-mouse/src/lib.rs` for a small example. The interface
+may still change.
