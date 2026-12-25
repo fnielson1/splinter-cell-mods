@@ -1,20 +1,17 @@
 //! IP overlay for Splinter Cell Chaos Theory.
 //!
-//! An ASI plugin that hooks Direct3D (9 in co-op and single player, 8 in Versus)
-//! and draws the IP addresses on top of each frame.
+//! An ASI plugin that shows the IP addresses on top of the game and joins a host
+//! by a typed address. SplinterAPI does the hooking for it.
 
-mod draw;
-mod hook;
 mod info;
 mod input;
+mod redirect;
+mod screen;
 mod settings;
 
+use splinter_api_sdk::{is_versus, load, Files};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
-use windows_sys::Win32::System::LibraryLoader::{
-    GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-    GET_MODULE_HANDLE_EX_FLAG_PIN,
-};
 
 /// What the worker thread has found, for the render thread to draw.
 struct Display {
@@ -51,49 +48,34 @@ fn visible() -> bool {
     }
 }
 
-/// Folder this DLL was loaded from. Also pins the DLL, because the hooks and the
-/// worker thread need it to stay loaded.
-fn own_dir() -> std::path::PathBuf {
-    let mut module = std::ptr::null_mut();
-    let mut path = [0u16; 1024];
-    let len = unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-            own_dir as *const () as *const u16,
-            &mut module,
-        );
-        GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32)
-    };
-    let mut dir = std::path::PathBuf::from(String::from_utf16_lossy(&path[..len as usize]));
-    dir.pop();
-    dir
-}
-
 fn versus() -> bool {
     static VERSUS: OnceLock<bool> = OnceLock::new();
-    *VERSUS.get_or_init(|| {
-        std::env::current_exe().is_ok_and(|exe| exe.to_string_lossy().to_lowercase().contains("scct_versus"))
-    })
+    *VERSUS.get_or_init(is_versus)
 }
 
-/// Called by the ASI loader after it has loaded this file. Only Direct3D is
-/// hooked here; the rest waits until the game asks for it.
+/// Called by the ASI loader after it has loaded this file.
 #[no_mangle]
 pub extern "system" fn InitializeASI() {
     static LOADED: Once = Once::new();
     LOADED.call_once(|| {
-        settings::load(own_dir());
+        // also pins this DLL, which SplinterAPI and the worker thread need
+        let files = Files::of(InitializeASI as *const ());
+        let api = unsafe { load(&files) };
+        settings::load(files);
         settings::log("--- overlay loaded");
-        let api = if versus() { &draw::D3D8 } else { &draw::D3D9 };
-        unsafe { draw::hook_direct3d(api) };
-    });
-}
-
-/// Run when the game creates Direct3D.
-fn start() {
-    static STARTED: Once = Once::new();
-    STARTED.call_once(|| {
-        hook::install();
-        std::thread::spawn(info::run);
+        let api = match api {
+            Ok(api) => api,
+            Err(message) => return settings::log(&message),
+        };
+        redirect::load_join_ip();
+        let (Some(panel), Some(capture)) = (api.panel(), api.capture()) else {
+            return settings::log("SplinterAPI cannot draw or capture the keyboard: see SplinterAPI.log");
+        };
+        let _ = screen::PANEL.set(panel);
+        input::use_capture(capture);
+        let heard = api.on_network(Some(redirect::on_send), Some(redirect::on_receive), Some(redirect::on_connect));
+        if !(heard && api.on_map(redirect::on_map) && api.on_frame(screen::frame)) {
+            settings::log("SplinterAPI refused a registration: see SplinterAPI.log");
+        }
     });
 }

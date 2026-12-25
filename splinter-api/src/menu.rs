@@ -1,9 +1,54 @@
-//! Puts the slider of `page` into the game and keeps it in step with the setting.
+//! Puts the slider of `page` into the game and keeps it in step with the mod
+//! that asked for it.
 
 use crate::page::{self, crc32};
-use crate::{hook_function, settings};
-use std::ffi::c_void;
+use crate::{hooks, log, signature};
+use splinter_api_sdk::{is_versus, SliderGetFn, SliderSetFn};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::OnceLock;
+
+/// The mod's slider. There is room on the page for one.
+struct Slider {
+    label: String,
+    get: SliderGetFn,
+    set: SliderSetFn,
+}
+
+static SLIDER: OnceLock<Slider> = OnceLock::new();
+
+/// Takes the one place, or reports that it is taken.
+fn claim<T>(place: &OnceLock<T>, value: T) -> bool {
+    place.set(value).is_ok()
+}
+
+/// # Safety
+/// `label` must point to `len` UTF-16 units.
+pub unsafe extern "system" fn add_slider(
+    label: *const u16,
+    len: usize,
+    get: SliderGetFn,
+    set: SliderSetFn,
+) -> bool {
+    if is_versus() {
+        log("a settings slider is unavailable: Versus has other menus");
+        return false;
+    }
+    let label = String::from_utf16_lossy(std::slice::from_raw_parts(label, len));
+    if !claim(&SLIDER, Slider { label, get, set }) {
+        log("refused a second settings slider: there is room for one");
+        return false;
+    }
+    match hook() {
+        Ok(()) => {
+            log("menu hooks: the settings slider");
+            true
+        }
+        Err(message) => {
+            log(&format!("no slider in the settings: {message}"));
+            false
+        }
+    }
+}
 
 // First bytes of the game's functions, with addresses and call offsets as `??`.
 const OPEN_FILE: &str = "56 8b f1 83 7e 1c 10 72 11 8b 46 08 8b 4e 20 8b 11";
@@ -82,12 +127,12 @@ unsafe fn replace_page(stream: *mut u8) {
     let mut data = vec![0; length(real) as usize];
     read_all(real, data.as_mut_ptr(), data.len());
     // the file has been read now, so the game gets these bytes either way
-    match page::add_slider(&data) {
+    match SLIDER.get().and_then(|s| page::add_slider(&data, &s.label)) {
         Some(edited) => {
             data = edited;
-            settings::log("added the mouse menu sensitivity slider to the settings page");
+            log("added the slider to the settings page");
         }
-        None => settings::log("the settings page is not as expected: no slider added"),
+        None => log("the settings page is not as expected: no slider added"),
     }
     // destructor, open, close, read, size: only the last three are used on a
     // file that is already open
@@ -132,11 +177,10 @@ unsafe fn show_number(controls: *mut u8, number: u32) {
     }
 }
 
-/// Sets the slider and its number to the current setting. 100 is the game's own
-/// speed.
+/// Sets the slider and its number to the mod's current value.
 unsafe fn show_setting(controls: *mut u8) {
-    let Some(slider) = find_widget(controls, page::SLIDER) else { return };
-    let percent = (settings::sensitivity() * 100.0).round().min(200.0);
+    let (Some(slider), Some(mine)) = (find_widget(controls, page::SLIDER), SLIDER.get()) else { return };
+    let percent = (mine.get)().round().clamp(0.0, 200.0);
     original::<Method1>(&SET_VALUE)(slider, percent.to_bits() as usize);
     show_number(controls, percent as u32);
 }
@@ -156,7 +200,9 @@ unsafe extern "thiscall" fn page_event(controls: *mut u8, event: usize) -> u32 {
     if read::<u32>(event as *const u8, 4) == const { crc32(page::SLIDER) } {
         if let Some(slider) = find_widget(controls, page::SLIDER) {
             let percent = read::<f32>(slider, 0x8C).round();
-            settings::set_sensitivity(percent / 100.0);
+            if let Some(mine) = SLIDER.get() {
+                (mine.set)(percent);
+            }
             show_number(controls, percent as u32);
             return 1;
         }
@@ -164,19 +210,34 @@ unsafe extern "thiscall" fn page_event(controls: *mut u8, event: usize) -> u32 {
     original::<Method1>(&EVENT)(controls, event)
 }
 
-/// Creates the hooks; the caller enables them.
-pub unsafe fn hook(code: &[u8]) -> Result<(), String> {
+unsafe fn hook() -> Result<(), String> {
     // functions that are only called
     for (pattern, address) in [(FIND_WIDGET, &FIND), (SET_SLIDER, &SET_VALUE), (SET_TEXT, &ASSIGN)] {
-        address.store(crate::locate(code, pattern)? as usize, Relaxed);
+        address.store(signature::locate(pattern)? as usize, Relaxed);
     }
     for (pattern, detour, address) in [
-        (BIND_PAGE, bind_page as *const c_void, &BIND),
-        (PAGE_EVENT, page_event as *const c_void, &EVENT),
+        (BIND_PAGE, bind_page as *const (), &BIND),
+        (PAGE_EVENT, page_event as *const (), &EVENT),
         // last: without the hooks above the slider would do nothing
-        (OPEN_FILE, open_file as *const c_void, &OPEN),
+        (OPEN_FILE, open_file as *const (), &OPEN),
     ] {
-        hook_function(crate::locate(code, pattern)?, detour, address)?;
+        if !hooks::create_at(signature::locate(pattern)?, detour, address) {
+            return Err("a hook failed".into());
+        }
     }
-    Ok(())
+    hooks::enable().then_some(()).ok_or_else(|| "the hooks could not be enabled".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::claim;
+    use std::sync::OnceLock;
+
+    #[test]
+    fn a_second_slider_is_refused_and_the_first_stays() {
+        let place = OnceLock::new();
+        assert!(claim(&place, 1));
+        assert!(!claim(&place, 2));
+        assert_eq!(place.get(), Some(&1));
+    }
 }

@@ -1,4 +1,4 @@
-The menu mouse mod includes the following third-party code.
+SplinterAPI includes the following third-party code.
 
 == minhook (Rust wrapper), https://github.com/Jakobzs/minhook
 MIT License

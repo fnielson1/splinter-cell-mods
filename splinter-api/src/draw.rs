@@ -3,19 +3,16 @@
 //! Drawing uses only Clear() with a list of rectangles, so it needs no textures,
 //! fonts or render states on the game's device.
 
-use crate::hook::create_hook_at;
-use crate::settings::{log, wide};
-use crate::{input, lock, visible, DISPLAY};
+use crate::{hooks, lock, log, Callbacks};
+use splinter_api_sdk::{is_versus, wide, FrameFn};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READWRITE};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 /// Where the two Direct3D versions differ: names and vtable positions.
 pub struct D3d {
@@ -61,9 +58,6 @@ struct Viewport { x: u32, y: u32, w: u32, h: u32, min_z: f32, max_z: f32 }
 #[derive(Clone, Copy, Default)]
 struct Rect { x1: i32, y1: i32, x2: i32, y2: i32 }
 
-/// Frames the game has presented, so the worker thread can tell when it stops.
-pub static FRAMES: AtomicU32 = AtomicU32::new(0);
-
 /// Entry of a COM object's vtable.
 unsafe fn method(object: *mut c_void, index: usize) -> *mut usize {
     (*(object as *const *mut usize)).add(index)
@@ -87,29 +81,30 @@ static ORIG_CREATE: AtomicUsize = AtomicUsize::new(0);
 
 /// Hooks Direct3DCreate in the system's Direct3D. It is loaded and looked up by
 /// full path, because the ASI loader in the game folder has the same file name.
-///
-/// # Safety
 /// Must not be called under the loader lock.
-pub unsafe fn hook_direct3d(api: &'static D3d) {
-    let mut path = [0u16; 260];
-    let len = GetSystemDirectoryW(path.as_mut_ptr(), path.len() as u32) as usize;
-    let path = format!("{}\\{}", String::from_utf16_lossy(&path[..len]), api.dll);
-    let real = LoadLibraryW(wide(path).as_ptr());
-    let create = (!real.is_null()).then(|| GetProcAddress(real, api.create.as_ptr())).flatten();
-    let Some(create) = create else {
-        log(&format!("cannot find Direct3D in {}", api.dll));
-        return;
-    };
-    let _ = API.set(api);
-    create_hook_at(create as *mut c_void, hook_create as *const (), &ORIG_CREATE);
-    if let Err(status) = minhook::MinHook::enable_all_hooks() {
-        log(&format!("cannot enable the Direct3D hook: {status}"));
-    }
+pub fn hook_direct3d() {
+    static HOOKED: Once = Once::new();
+    HOOKED.call_once(|| unsafe {
+        let api = if is_versus() { &D3D8 } else { &D3D9 };
+        let mut path = [0u16; 260];
+        let len = GetSystemDirectoryW(path.as_mut_ptr(), path.len() as u32) as usize;
+        let path = format!("{}\\{}", String::from_utf16_lossy(&path[..len]), api.dll);
+        let real = LoadLibraryW(wide(path).as_ptr());
+        let create = (!real.is_null()).then(|| GetProcAddress(real, api.create.as_ptr())).flatten();
+        let Some(create) = create else {
+            log(&format!("cannot find Direct3D in {}", api.dll));
+            return;
+        };
+        let _ = API.set(api);
+        if hooks::create_at(create as *mut c_void, hook_create as *const (), &ORIG_CREATE) && hooks::enable() {
+            log(&format!("drawing hooks: {}", api.dll));
+        }
+    });
 }
 
 /// Creates the object and hooks its CreateDevice.
 unsafe extern "system" fn hook_create(sdk: u32) -> *mut c_void {
-    crate::start();
+    hooks::game_started();
     let create: Create = std::mem::transmute(ORIG_CREATE.load(Relaxed));
     let d3d = create(sdk);
     if let Some(api) = API.get() {
@@ -144,7 +139,10 @@ unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kin
 }
 
 unsafe extern "system" fn hook_present(device: *mut c_void, src: Ptr, dst: Ptr, window: Ptr, dirty: Ptr) -> i32 {
-    FRAMES.fetch_add(1, Relaxed);
+    // mods update their panels here, so this comes before drawing them
+    for callback in FRAME_CALLBACKS.all() {
+        callback();
+    }
     static LOGGED: AtomicBool = AtomicBool::new(false);
     if !LOGGED.swap(true, Relaxed) {
         log(&format!("drawing, back buffer {}x{}", SCREEN_W.load(Relaxed), SCREEN_H.load(Relaxed)));
@@ -165,21 +163,73 @@ unsafe extern "system" fn hook_reset(device: *mut c_void, params: *mut u32) -> i
     result
 }
 
-struct Frame {
-    built: Option<(u32, u32, bool, u32, u32)>, // what the rectangles were made from
+static FRAME_CALLBACKS: Callbacks<FrameFn> = Callbacks::new();
+
+pub extern "system" fn on_frame(callback: FrameFn) -> bool {
+    FRAME_CALLBACKS.add(callback);
+    hooks::requested();
+    true
+}
+
+/// What a panel shows.
+#[derive(Default)]
+struct Text {
+    lines: Vec<String>,
+    version: u32, // bumps when lines change
+}
+
+static PANELS: Mutex<Vec<Text>> = Mutex::new(Vec::new());
+
+/// Returns a handle, counted from 1.
+pub extern "system" fn panel_create() -> u32 {
+    let id = {
+        let mut panels = lock(&PANELS);
+        panels.push(Text::default());
+        panels.len() as u32
+    };
+    hooks::requested();
+    id
+}
+
+/// # Safety
+/// `text` must point to `len` UTF-16 units, or `len` be zero.
+pub unsafe extern "system" fn panel_set(panel: u32, text: *const u16, len: usize) {
+    let text = if len == 0 { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(text, len)) };
+    let lines: Vec<String> = text.lines().map(String::from).collect();
+    let mut panels = lock(&PANELS);
+    if let Some(shown) = (panel as usize).checked_sub(1).and_then(|i| panels.get_mut(i)) {
+        if shown.lines != lines {
+            shown.lines = lines;
+            shown.version = shown.version.wrapping_add(1);
+        }
+    }
+}
+
+/// One panel's rectangles.
+struct Box2d {
     background: Rect,
     text: Vec<Rect>,
 }
 
-static FRAME: Mutex<Frame> = Mutex::new(Frame {
-    built: None,
-    background: Rect { x1: 0, y1: 0, x2: 0, y2: 0 },
-    text: Vec::new(),
-});
+struct Frame {
+    built: Option<(Vec<u32>, u32, u32)>, // what the rectangles were made from
+    boxes: Vec<Box2d>,
+}
+
+static FRAME: Mutex<Frame> = Mutex::new(Frame { built: None, boxes: Vec::new() });
+
+/// Where the box around `w` by `h` of text goes: in the top-right corner, below
+/// `above` if there is a box there already. Returns the text's position too.
+fn place(screen_w: i32, pad: i32, w: i32, h: i32, above: Option<Rect>) -> (i32, i32, Rect) {
+    let left = screen_w - w - 2 * pad;
+    let top = above.map_or(pad, |r| r.y2 + pad / 2 + pad / 2);
+    let background = Rect { x1: left - pad, y1: top - pad / 2, x2: left + w + pad, y2: top + h + pad / 2 };
+    (left, top, background)
+}
 
 /// Renders the lines with GDI and converts the lit pixels into horizontal runs.
-unsafe fn build_rects(lines: &[String], screen_w: i32, screen_h: i32, frame: &mut Frame) {
-    frame.text.clear();
+unsafe fn build_box(lines: &[String], screen_w: i32, screen_h: i32, above: Option<Rect>) -> Option<Box2d> {
+    let mut built = None;
     let font_h = (screen_h / 48).max(14);
     let dc = CreateCompatibleDC(null_mut());
     let font = CreateFontW(-font_h, 0, 0, 0, FW_BOLD as i32, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, NONANTIALIASED_QUALITY as u32, 0, wide("Consolas").as_ptr());
@@ -211,8 +261,8 @@ unsafe fn build_rects(lines: &[String], screen_w: i32, screen_h: i32, frame: &mu
                 TextOutW(dc, 0, i as i32 * line_h, l.as_ptr(), l.len() as i32);
             }
             GdiFlush();
-            let (left, top) = (screen_w - w - 2 * pad, pad); // top-right corner
-            frame.background = Rect { x1: left - pad, y1: top - pad / 2, x2: left + w + pad, y2: top + h + pad / 2 };
+            let (left, top, background) = place(screen_w, pad, w, h, above);
+            let mut text = Vec::new();
             let pixels = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize);
             for (y, row) in pixels.chunks_exact(w as usize).enumerate() {
                 let mut x = 0;
@@ -223,12 +273,13 @@ unsafe fn build_rects(lines: &[String], screen_w: i32, screen_h: i32, frame: &mu
                     }
                     if x > start {
                         let y = top + y as i32;
-                        frame.text.push(Rect { x1: left + start as i32, y1: y, x2: left + x as i32, y2: y + 1 });
+                        text.push(Rect { x1: left + start as i32, y1: y, x2: left + x as i32, y2: y + 1 });
                     } else {
                         x += 1;
                     }
                 }
             }
+            built = Some(Box2d { background, text });
             SelectObject(dc, old_bitmap);
             DeleteObject(bitmap as _);
         }
@@ -236,31 +287,25 @@ unsafe fn build_rects(lines: &[String], screen_w: i32, screen_h: i32, frame: &mu
     SelectObject(dc, old_font);
     DeleteObject(font as _);
     DeleteDC(dc);
+    built
 }
 
 unsafe fn draw(api: &D3d, device: *mut c_void) {
-    let mut owner = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
-    input::poll(owner == GetCurrentProcessId());
-    if !visible() {
-        return;
-    }
-
     let (screen_w, screen_h) = (SCREEN_W.load(Relaxed), SCREEN_H.load(Relaxed));
     let mut frame = lock(&FRAME);
     {
-        let display = lock(&DISPLAY);
-        let revision = input::REVISION.load(Relaxed);
-        let in_mission = crate::IN_MISSION.load(Relaxed);
-        let wanted = Some((display.version, revision, in_mission, screen_w, screen_h));
+        let panels = lock(&PANELS);
+        let wanted = Some((panels.iter().map(|p| p.version).collect(), screen_w, screen_h));
         if frame.built != wanted {
             frame.built = wanted;
-            let mut lines = display.lines.clone();
-            lines.extend(input::prompt());
-            build_rects(&lines, screen_w as i32, screen_h as i32, &mut frame);
+            frame.boxes.clear();
+            for panel in panels.iter().filter(|p| !p.lines.is_empty()) {
+                let above = frame.boxes.last().map(|b| b.background);
+                frame.boxes.extend(build_box(&panel.lines, screen_w as i32, screen_h as i32, above));
+            }
         }
     }
-    if frame.text.is_empty() {
+    if frame.boxes.iter().all(|b| b.text.is_empty()) {
         return;
     }
 
@@ -275,9 +320,26 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
         set(device, &mut full);
     }
     const TARGET: u32 = 1;
-    clear(device, 1, &frame.background, TARGET, 0xFF10_1418, 1.0, 0);
-    clear(device, frame.text.len() as u32, frame.text.as_ptr(), TARGET, 0xFF80_FF80, 1.0, 0);
+    for b in frame.boxes.iter().filter(|b| !b.text.is_empty()) {
+        clear(device, 1, &b.background, TARGET, 0xFF10_1418, 1.0, 0);
+        clear(device, b.text.len() as u32, b.text.as_ptr(), TARGET, 0xFF80_FF80, 1.0, 0);
+    }
     if restore {
         set(device, &mut old);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place;
+
+    #[test]
+    fn a_second_panel_goes_below_the_first_at_the_right_edge() {
+        let (left, top, first) = place(1000, 8, 100, 40, None);
+        assert_eq!((left, top), (884, 8));
+        assert_eq!((first.x2, first.y1, first.y2), (992, 4, 52));
+        let (_, top, second) = place(1000, 8, 200, 20, Some(first));
+        assert!(second.y1 > first.y2, "no overlap");
+        assert_eq!((top, second.x2), (60, 992));
     }
 }

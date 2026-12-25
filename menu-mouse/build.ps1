@@ -17,4 +17,3 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item $built (Join-Path $out 'MenuMouse.asi')
 Copy-Item (Join-Path $PSScriptRoot 'MenuMouse.ini') $out
 Copy-Item (Join-Path $PSScriptRoot 'README.txt') (Join-Path $OutDir 'menumouse-README.txt')
-Copy-Item (Join-Path $PSScriptRoot 'THIRD-PARTY.txt') (Join-Path $OutDir 'menumouse-THIRD-PARTY.txt')

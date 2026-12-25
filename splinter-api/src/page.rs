@@ -1,4 +1,4 @@
-//! Adds a "mouse menu sensitivity" slider to the game's keyboard and mouse settings.
+//! Adds a mod's slider to the game's keyboard and mouse settings.
 //!
 //! The menu pages are binary files in the game's data. The one with the settings
 //! is edited in memory as the game loads it: the three widgets of the mouse
@@ -7,10 +7,10 @@
 //! type number and the CRC-32 of their name, and positions are 16-bit
 //! coordinates on a 640x480 page.
 
-pub const SLIDER: &str = "S_MenuSensitivity";
-pub const VALUE: &str = "L_MenuSensitivityValue";
-const LABEL: &str = "L_MenuSensitivity";
-const LINE: &str = "L_MenuSensitivityLine";
+pub const SLIDER: &str = "S_ModSlider";
+pub const VALUE: &str = "L_ModSliderValue";
+const LABEL: &str = "L_ModSliderLabel";
+const LINE: &str = "L_ModSliderLine";
 
 /// Before its first page a file says how many objects of each kind to set aside
 /// memory for: this many numbers, then two more. The game reserves exactly that,
@@ -37,7 +37,7 @@ const LINE_ABOVE_NEXT: u32 = 0xd9e4_ee19;
 /// track, so the shorter one is a copy.
 const SCROLLBAR: u32 = 0x5e44_713f;
 const TRACK: u32 = 0xd12d_56a5;
-const SHORT_TRACK: &str = "P_MenuSensitivityTrack";
+const SHORT_TRACK: &str = "P_ModSliderTrack";
 
 /// The "invert mouse" checkbox below the sliders, also nameless.
 const CHECKBOX: u32 = 0xa641_4017;
@@ -157,9 +157,9 @@ fn short_track(file: &[u8]) -> Option<(usize, Vec<u8>)> {
     Some((end, page))
 }
 
-/// The settings page with the slider added, or `None` if the file is not laid
-/// out as expected.
-pub fn add_slider(file: &[u8]) -> Option<Vec<u8>> {
+/// The settings page with a slider called `title` added, or `None` if the file is
+/// not laid out as expected.
+pub fn add_slider(file: &[u8], title: &str) -> Option<Vec<u8>> {
     // The file holds several pages, which share some widgets: only look at this
     // one. Its name hash and type are followed by the number of widgets.
     let header = [&crc32("P_Controls_keyboard").to_le_bytes()[..], &[10, 0, 0, 0, 0, 0, 0, 0]].concat();
@@ -195,7 +195,7 @@ pub fn add_slider(file: &[u8]) -> Option<Vec<u8>> {
     let (old_line, old_label, old_slider, old_value) =
         (&page[line..line_end], &page[label..slider], &page[slider..value], &page[value..end]);
     let mut new_label = renamed(old_label, LABEL);
-    replace(&mut new_label, &text("_MOUSE SENSITIVITY_"), &text("MOUSE MENU SENSITIVITY"))?;
+    replace(&mut new_label, &text("_MOUSE SENSITIVITY_"), &text(title))?;
 
     // the arrow keys go from the original slider to the new one to the checkbox
     let list = crc32("Lst_ControlItemA");
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn adds_the_slider_and_keeps_the_original_above_it() {
-        let out = add_slider(&page()).unwrap();
+        let out = add_slider(&page(), "MY SETTING").unwrap();
         let number = |at: usize| u32::from_le_bytes(out[at..at + 4].try_into().unwrap());
         assert_eq!(number(0), 0);
         assert_eq!(number(19 * 4), 19 + SPARE);
@@ -297,7 +297,7 @@ mod tests {
         let new = widget(&out, SLIDER_TYPE, crc32(SLIDER)).unwrap();
         assert_eq!(out[old + 8..old + 12], words(&[56, 290]));
         assert_eq!(out[new + 8..new + 12], words(&[56, 345]));
-        assert!(find(&out, &text("MOUSE MENU SENSITIVITY")).is_some());
+        assert!(find(&out, &text("MY SETTING")).is_some());
         for name in LISTS {
             let list = widget(&out, LIST_TYPE, crc32(name)).unwrap();
             assert_eq!(out[list + 8 + 10], ROWS);
@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn puts_the_slider_in_the_arrow_key_order() {
-        let out = add_slider(&page()).unwrap();
+        let out = add_slider(&page(), "MY SETTING").unwrap();
         let after = |kind, id, skip: usize, count: usize| {
             let at = widget(&out, kind, id).unwrap() + 8 + skip;
             out[at..at + count * 5].to_vec()
@@ -319,6 +319,6 @@ mod tests {
 
     #[test]
     fn leaves_an_unexpected_page_alone() {
-        assert_eq!(add_slider(&page()[..100]), None);
+        assert_eq!(add_slider(&page()[..100], "MY SETTING"), None);
     }
 }

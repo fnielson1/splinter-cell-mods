@@ -1,55 +1,19 @@
 //! MenuMouse.ini and MenuMouse.log, both next to the mod.
 
-use std::io::Write;
-use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use splinter_api_sdk::Files;
 use std::sync::{Mutex, OnceLock};
-use windows_sys::Win32::System::LibraryLoader::{
-    GetModuleFileNameW, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-    GET_MODULE_HANDLE_EX_FLAG_PIN,
-};
-use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetTickCount64};
-use windows_sys::Win32::System::WindowsProgramming::{GetPrivateProfileStringW, WritePrivateProfileStringW};
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 
-/// This file's path without its extension.
-static BASE: OnceLock<PathBuf> = OnceLock::new();
+static FILES: OnceLock<Files> = OnceLock::new();
 
-fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
-    s.as_ref().encode_wide().chain(Some(0)).collect()
-}
-
-/// Finds the mod's own path. Also pins the DLL, because the hook needs it to stay
-/// loaded.
-pub fn load() {
-    let mut module = std::ptr::null_mut();
-    let mut path = [0u16; 1024];
-    let len = unsafe {
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-            load as *const () as *const u16,
-            &mut module,
-        );
-        GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32)
-    };
-    let path = PathBuf::from(String::from_utf16_lossy(&path[..len as usize]));
-    let _ = BASE.set(path.with_extension(""));
+/// Finds the mod's own files. Also pins the DLL, because SplinterAPI calls into
+/// it.
+pub fn load() -> &'static Files {
+    FILES.get_or_init(|| Files::of(load as *const ()))
 }
 
 fn read_sensitivity() -> f32 {
-    let Some(base) = BASE.get() else { return 1.0 };
-    let ini = wide(base.with_extension("ini"));
-    let mut value = [0u16; 32];
-    let len = unsafe {
-        GetPrivateProfileStringW(
-            wide("mouse").as_ptr(),
-            wide("Sensitivity").as_ptr(),
-            wide("1.0").as_ptr(),
-            value.as_mut_ptr(),
-            value.len() as u32,
-            ini.as_ptr(),
-        )
-    };
-    parse(&String::from_utf16_lossy(&value[..len as usize]))
+    FILES.get().map_or(1.0, |f| parse(&f.ini_string("mouse", "Sensitivity", "1.0")))
 }
 
 /// Accepts a decimal point or comma. Anything unusable means no change.
@@ -83,31 +47,15 @@ pub fn sensitivity() -> f32 {
 
 /// Saves a setting chosen in the game.
 pub fn set_sensitivity(value: f32) {
-    let Some(base) = BASE.get() else { return };
+    let Some(files) = FILES.get() else { return };
     let value = value.clamp(0.05, 10.0);
-    let ini = wide(base.with_extension("ini"));
-    unsafe {
-        WritePrivateProfileStringW(
-            wide("mouse").as_ptr(),
-            wide("Sensitivity").as_ptr(),
-            wide(value.to_string()).as_ptr(),
-            ini.as_ptr(),
-        );
-    }
+    files.ini_write("mouse", "Sensitivity", &value.to_string());
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((unsafe { GetTickCount64() }, value));
 }
 
 pub fn log(message: &str) {
-    let Some(base) = BASE.get() else { return };
-    let file = std::fs::OpenOptions::new().append(true).create(true).open(base.with_extension("log"));
-    if let Ok(mut f) = file {
-        let mut t = unsafe { std::mem::zeroed() };
-        unsafe { GetLocalTime(&mut t) };
-        let line = format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}  {message}\r\n",
-            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
-        );
-        let _ = f.write_all(line.as_bytes());
+    if let Some(files) = FILES.get() {
+        files.log(message);
     }
 }
 
