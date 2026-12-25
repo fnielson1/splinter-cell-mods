@@ -68,6 +68,7 @@ static TABLE: Table = Table {
     on_mouse: mouse::on_mouse,
     add_slider: menu::add_slider,
     add_checkbox: menu::add_checkbox,
+    add_button: menu::add_button,
 };
 
 /// # Safety

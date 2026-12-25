@@ -68,6 +68,8 @@ pub type SliderSetFn = extern "system" fn(value: f32);
 /// A checkbox is ticked when not 0.
 pub type CheckboxGetFn = extern "system" fn() -> u8;
 pub type CheckboxSetFn = extern "system" fn(checked: u8);
+/// A button was pressed.
+pub type ButtonFn = extern "system" fn();
 
 /// The table `SplinterAPI_Get` returns. Functions that register something return
 /// false, or 0 for a handle, when the feature is unavailable in this game.
@@ -91,6 +93,7 @@ pub struct Table {
     // added in 1.1
     pub add_checkbox:
         unsafe extern "system" fn(label: *const u16, len: usize, get: CheckboxGetFn, set: CheckboxSetFn) -> bool,
+    pub add_button: unsafe extern "system" fn(label: *const u16, len: usize, press: ButtonFn) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

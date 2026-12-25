@@ -25,6 +25,17 @@ const LINE_TYPE: u32 = 5;
 const CHECKBOX_TYPE: u32 = 3;
 const LIST_TYPE: u32 = 10;
 const BUTTON_TYPE: u32 = 2;
+/// The button that is copied: it does nothing by itself, where the others have
+/// what they open written in the file.
+const TEMPLATE_BUTTON: u32 = crc32("B_Save");
+/// The one after it in the file, which is also to its right.
+const AFTER_TEMPLATE: u32 = crc32("B_Reset");
+/// Where the down arrow goes from the template.
+const UNDER_TEMPLATE: u32 = 0xc46b_4a04;
+/// Where the template and a mod's button are, left and top. A mod's is under the
+/// sensitivity slider's row, centred like the joystick button.
+const TEMPLATE_AT: [u16; 2] = [143, 420];
+const BUTTON_AT: [u16; 2] = [231, 321];
 /// A widget that only marks an area of the screen.
 const AREA_TYPE: u32 = 0;
 /// The unnamed one the file keeps between "invert mouse" and its box.
@@ -85,6 +96,7 @@ const BELOW: u32 = crc32("B_Joystick");
 pub enum Kind {
     Slider,
     Checkbox,
+    Button,
 }
 
 /// The name of the control of a mod setting.
@@ -92,6 +104,7 @@ pub fn control_name(setting: usize, kind: Kind) -> String {
     match kind {
         Kind::Slider => slider_name(setting),
         Kind::Checkbox => format!("B_ModCheckbox{setting}"),
+        Kind::Button => format!("B_ModButton{setting}"),
     }
 }
 
@@ -115,7 +128,7 @@ pub enum Part {
     /// The separator on top of the row.
     Line,
     Name,
-    /// The slider or checkbox, and the value beside it.
+    /// The slider, checkbox or button, and any value beside it.
     Control,
 }
 
@@ -123,7 +136,7 @@ pub enum Part {
 /// with the left edge, which tells whether the right thing was found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// x, y: sliders and checkboxes.
+    /// x, y: sliders, checkboxes and buttons.
     Point(u16),
     /// left, right, top, bottom: labels and lines.
     Box(u16),
@@ -171,10 +184,19 @@ pub fn widgets(kinds: &[Kind]) -> Vec<Widget> {
         (Control, crc32("L_SensitivityValue"), values),
     ]);
     for (i, &kind) in kinds.iter().enumerate() {
+        if kind == Kind::Button {
+            // its text is its name
+            row(i + 1, &[
+                (Line, crc32(&line_name(i)), Box(53)),
+                (Control, crc32(&control_name(i, kind)), Point(BUTTON_AT[0])),
+            ]);
+            continue;
+        }
         // where the slider is, or the box of a checkbox, and the value beside it
         let (control, value) = match kind {
             Kind::Slider => (Point(56), values),
             Kind::Checkbox => (Point(530), Box(552)),
+            Kind::Button => unreachable!(),
         };
         row(i + 1, &[
             (Line, crc32(&line_name(i)), Box(53)),
@@ -213,14 +235,15 @@ const fn home(row: usize, settings: usize) -> usize {
     }
 }
 
-/// Whether a row is only as tall as the half row: a checkbox.
+/// Whether a row is only as tall as the half row: a checkbox or a button.
 fn short(row: usize, kinds: &[Kind]) -> bool {
-    row == kinds.len() + 1 || row.checked_sub(1).and_then(|i| kinds.get(i)) == Some(&Kind::Checkbox)
+    row == kinds.len() + 1
+        || row.checked_sub(1).and_then(|i| kinds.get(i)).is_some_and(|&kind| kind != Kind::Slider)
 }
 
 /// The place a widget has when the area is scrolled down `offset` rows, or `None`
-/// when it is out of sight. The half row has room for the whole of a checkbox,
-/// and only for the name of a slider.
+/// when it is out of sight. The half row has room for the whole of a checkbox or
+/// button, and only for the name of a slider.
 fn place(row: usize, part: Part, offset: usize, kinds: &[Kind]) -> Option<usize> {
     let place = row.checked_sub(offset)?;
     let shown = match place {
@@ -408,9 +431,17 @@ pub fn add_settings(file: &[u8], added: &[(String, Kind)]) -> Option<Vec<u8>> {
     let header = [&crc32("P_Controls_keyboard").to_le_bytes()[..], &[10, 0, 0, 0, 0, 0, 0, 0]].concat();
     let start = find(file, &header)?;
     let page = &file[start..];
-    // a line, a name, a control and a value each, and a checkbox an area too
-    let areas = added.iter().filter(|s| s.1 == Kind::Checkbox).count();
-    let more = u32::try_from(settings * 4 + areas).ok()? + u32::from(scrolls);
+    // a slider is a line, a name, a control and a value, a checkbox has an area
+    // too, and a button is just a line and itself
+    let widgets: usize = added
+        .iter()
+        .map(|s| match s.1 {
+            Kind::Slider => 4,
+            Kind::Checkbox => 5,
+            Kind::Button => 2,
+        })
+        .sum();
+    let more = u32::try_from(widgets).ok()? + u32::from(scrolls);
     let count = u32::from_le_bytes(page.get(header.len()..header.len() + 4)?.try_into().ok()?) + more;
 
     let line = widget(page, LINE_TYPE, LINE_ABOVE)?;
@@ -459,6 +490,10 @@ pub fn add_settings(file: &[u8], added: &[(String, Kind)]) -> Option<Vec<u8>> {
     }
     let (old_name, old_box, old_state) = (&page[end..checkbox], &page[checkbox..invert_value], &page[invert_value..below]);
 
+    let save = widget(page, BUTTON_TYPE, TEMPLATE_BUTTON)?;
+    let save_end = save + widget(&page[save..], BUTTON_TYPE, AFTER_TEMPLATE)?;
+    let old_button = &page[save..save_end];
+
     // the arrow keys go down the rows in order, and from the last to the checkbox
     let list = crc32("Lst_ControlItemA");
     let original = crc32("S_Sensitivity");
@@ -500,6 +535,19 @@ pub fn add_settings(file: &[u8], added: &[(String, Kind)]) -> Option<Vec<u8>> {
                 rows.extend(label);
                 rows.extend(moved(&tick, &[530, 382], &[1], by)?);
                 rows.extend(moved(&renamed(old_state, &value_name(i)), &[552, 584, 377, 398], &[2, 3], by)?);
+            }
+            Kind::Button => {
+                let mut button = renamed(old_button, &control_name(i, *kind));
+                replace(&mut button, &text("_SAVE_"), &text(title))?;
+                // the down link first: what is below may be the joystick button,
+                // which is also above the template
+                relink(&mut button, UNDER_TEMPLATE, next)?;
+                relink(&mut button, BELOW, above)?;
+                // nothing to its right
+                replace(&mut button, &[&[1][..], &AFTER_TEMPLATE.to_le_bytes()].concat(), &[0])?;
+                let at = [BUTTON_AT[0], (i32::from(BUTTON_AT[1]) + if i == 0 { 0 } else { i32::from(HIDDEN) }) as u16];
+                replace(&mut button, &words(&TEMPLATE_AT), &words(&at))?;
+                rows.extend(button);
             }
         }
     }
@@ -578,6 +626,14 @@ mod tests {
         page.extend([crc32("P_Controls_keyboard"), 10, 0, 41].map(u32::to_le_bytes).concat());
         page.extend(record(LINE_TYPE, LINE_ABOVE, &words(&[53, 588, 315, 316])));
         page.extend(record(LINE_TYPE, LINE_ABOVE_NEXT, &[]));
+        let save = [
+            words(&TEMPLATE_AT),
+            text("_SAVE_"),
+            links(&[crc32("Lst_ControlItemA"), BELOW, UNDER_TEMPLATE, AFTER_TEMPLATE]),
+        ]
+        .concat();
+        page.extend(record(BUTTON_TYPE, TEMPLATE_BUTTON, &save));
+        page.extend(record(BUTTON_TYPE, AFTER_TEMPLATE, &[]));
         let bar = [TRACK.to_le_bytes().to_vec(), words(&[572, 104, 572, 102])].concat();
         page.extend(record(SLIDER_TYPE, SCROLLBAR, &bar));
         page.extend(record(0, crc32("A_OverArea"), &[]));
@@ -733,6 +789,22 @@ mod tests {
     }
 
     #[test]
+    fn a_button_setting_is_built_from_the_save_button() {
+        let out = add_settings(&page(), &of(&[Kind::Button, Kind::Button])).unwrap();
+        assert_eq!(widgets_on_page(&out), 41 + 2 * 2 + 1);
+        assert!(find(&out, &words(&[231, 321])).is_some());
+        assert!(find(&out, &words(&[231, 321 + HIDDEN])).is_some());
+        // its text, then what the arrow keys reach: nothing to the right
+        let at = widget(&out, BUTTON_TYPE, crc32("B_ModButton1")).unwrap() + 12;
+        let above = crc32("B_ModButton0");
+        let body = [text("SETTING 1"), links(&[crc32("Lst_ControlItemA"), above, CHECKBOX]), vec![0]].concat();
+        assert_eq!(out[at..at + body.len()], body);
+        // the game's own buttons are as they were
+        assert!(find(&out, &words(&TEMPLATE_AT)).is_some());
+        assert!(find(&out, &text("_SAVE_")).is_some());
+    }
+
+    #[test]
     fn a_first_checkbox_setting_takes_the_row_under_the_sensitivity() {
         let out = add_settings(&page(), &of(&[Kind::Checkbox])).unwrap();
         assert!(find(&out, &words(&[530, 326])).is_some());
@@ -803,6 +875,7 @@ mod tests {
         assert_eq!(reveal(4, 0, &three), 2);
         // a checkbox shows whole in the half row, so nothing has to move
         assert_eq!(reveal(2, 0, &[Kind::Slider, Kind::Checkbox, Kind::Slider]), 0);
+        assert_eq!(reveal(2, 0, &[Kind::Slider, Kind::Button, Kind::Slider]), 0);
     }
 
     #[test]

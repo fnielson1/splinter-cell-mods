@@ -18,7 +18,7 @@
 
 - [x] 3.1 Allow several sliders, each bound to its own callbacks; verify unit tests, and in game with several.
 - [x] 3.2 Add checkboxes; verify in game that state shows and mouse and keyboard changes reach the mod.
-- [ ] 3.3 Add buttons; verify in game that one press gives one callback.
+- [x] 3.3 Add buttons; verify in game that one press gives one callback.
 - [ ] 3.4 Find the game's functions for a list and add dropdowns; verify in game that choices show, the current one is
       selected and a pick reaches the mod. If they cannot be found, stop and ask the user.
 - [ ] 3.5 Append the new entries to the SDK table and raise the minor version; verify unit tests, and that the

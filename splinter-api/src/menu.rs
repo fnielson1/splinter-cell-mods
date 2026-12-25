@@ -3,7 +3,7 @@
 
 use crate::page::{self, crc32, Kind, Part, Shape};
 use crate::{hooks, lock, log, signature};
-use splinter_api_sdk::{is_versus, CheckboxGetFn, CheckboxSetFn, SliderGetFn, SliderSetFn};
+use splinter_api_sdk::{is_versus, ButtonFn, CheckboxGetFn, CheckboxSetFn, SliderGetFn, SliderSetFn};
 use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -24,6 +24,7 @@ struct Setting {
 enum Control {
     Slider(SliderGetFn, SliderSetFn),
     Checkbox(CheckboxGetFn, CheckboxSetFn),
+    Button(ButtonFn),
 }
 
 impl Control {
@@ -31,6 +32,7 @@ impl Control {
         match self {
             Control::Slider(..) => Kind::Slider,
             Control::Checkbox(..) => Kind::Checkbox,
+            Control::Button(..) => Kind::Button,
         }
     }
 }
@@ -93,6 +95,12 @@ pub unsafe extern "system" fn add_checkbox(
     set: CheckboxSetFn,
 ) -> bool {
     add(label, len, Control::Checkbox(get, set))
+}
+
+/// # Safety
+/// `label` must point to `len` UTF-16 units.
+pub unsafe extern "system" fn add_button(label: *const u16, len: usize, press: ButtonFn) -> bool {
+    add(label, len, Control::Button(press))
 }
 
 unsafe fn add(label: *const u16, len: usize, control: Control) -> bool {
@@ -322,6 +330,7 @@ unsafe fn show_settings(controls: *mut u8) {
                 }
                 show_state(controls, i, checked);
             }
+            Control::Button(_) => {}
         }
     }
 }
@@ -360,7 +369,7 @@ unsafe fn probe(at: usize) -> Option<u32> {
 }
 
 /// Where a widget is drawn from: a place for each keyframe of its animation,
-/// through the page's entry for it. Each has to start about at the left edge the
+/// through the page's entry for it, or the one in a widget without any. Each has to start about at the left edge the
 /// widget is known to have.
 unsafe fn points_of(controls: *mut u8, id: u32, shape: Shape) -> Option<Vec<usize>> {
     let page: *mut u8 = read(controls, 0x38);
@@ -369,6 +378,11 @@ unsafe fn points_of(controls: *mut u8, id: u32, shape: Shape) -> Option<Vec<usiz
         return None;
     }
     let track = probe(entry + 0xC)? as usize;
+    if track == 0 {
+        // a button does not slide in: it holds its place itself
+        let point = probe(entry + 8)? as usize + 0x10;
+        return ((probe(point)? as u16) == shape.left()).then(|| vec![point]);
+    }
     let (begin, end) = (probe(track + 4)? as usize, probe(track + 8)? as usize);
     // the settings page's widgets have one keyframe, or two to slide in
     let count = end.checked_sub(begin)? / 4;
@@ -485,7 +499,8 @@ unsafe extern "thiscall" fn tick_state(checkbox: *mut u8, node: usize) -> u32 {
     result
 }
 
-/// Checkboxes take their state in a function of their own, found through one.
+/// Checkboxes and buttons take their state in a function of their own, found
+/// through the game's checkbox.
 unsafe fn hook_checkboxes(controls: *mut u8) {
     static DONE: OnceLock<bool> = OnceLock::new();
     DONE.get_or_init(|| {
@@ -611,6 +626,7 @@ unsafe extern "thiscall" fn page_event(controls: *mut u8, event: usize) -> u32 {
                 set(u8::from(checked));
                 show_state(controls, i, checked);
             }
+            Control::Button(press) => press(),
         }
         return 1;
     }

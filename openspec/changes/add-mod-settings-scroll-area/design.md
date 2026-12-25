@@ -52,6 +52,13 @@ Found while adding checkboxes (task 3.2, 2026-12-25):
 - Its ON and OFF are `MenuSettings` in `Localization\PreGame_PC`.
 - A checkbox takes its focus state in widget slot 16, hooked through the game's own checkbox once the page is bound.
 
+Found while adding buttons (task 3.3):
+
+- The button copied is Save: the Joystick button has the page it opens written in the menu file.
+- A button has no animation track. It holds its place itself, at +0x10 of the widget.
+- Buttons share the checkbox's focus function, so one hook serves both.
+- A checkbox or button row shows whole in the half row.
+
 ## Goals / Non-Goals
 
 **Goals:** any number of mod settings on the screen that already works; old mods keep working.

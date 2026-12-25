@@ -103,6 +103,12 @@ impl SplinterApi {
         let label: Vec<u16> = label.encode_utf16().collect();
         unsafe { (self.0.add_checkbox)(label.as_ptr(), label.len(), get, set) }
     }
+
+    /// Adds a button to Settings > Controls.
+    pub fn add_button(self, label: &str, press: ButtonFn) -> bool {
+        let label: Vec<u16> = label.encode_utf16().collect();
+        unsafe { (self.0.add_button)(label.as_ptr(), label.len(), press) }
+    }
 }
 
 #[cfg(test)]
