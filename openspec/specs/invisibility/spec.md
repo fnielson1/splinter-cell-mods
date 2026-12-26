@@ -7,7 +7,8 @@ Lets a player go unseen by the guards, as a cheat switched on and off in the gam
 
 ### Requirement: Guards cannot see an invisible player
 While invisibility is on, guards SHALL NOT see the player, in co-op and single player. The player SHALL still see
-their own character. Noises the player makes are not affected.
+their own character. Noises the player makes and security cameras are not
+affected.
 
 #### Scenario: In front of a guard
 - **WHEN** invisibility is on and the player stands lit in front of a guard

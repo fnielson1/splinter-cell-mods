@@ -17,9 +17,17 @@ several places before looking for a pawn.
 ## Risks
 
 - A save made while invisible may keep the flag; ticking and unticking the box clears it.
-- Untested: cameras, turrets, gunfire, co-op.
+- Security cameras are not fooled. Untested: turrets, loud weapons, a guard's reaction in co-op.
 
 ## In-game test (2026-12-26, solo, lighthouse)
 
 Beside a guard in a lit spot: without the flag the player was shot dead within about 7 s; with the mod's box ticked the
 guard did nothing for 20 s. After a whistle the guard walked up with a flare and still did not see the player.
+
+Later the same day:
+
+- Unticked in a running mission, the same guard shot the player dead. Ticking it again took effect at once.
+- Two shots from the suppressed pistol beside a guard: the guard moved off and never found the player.
+- Bank, security camera: it went to alert both with and without the flag. The flag's native checks are called by the
+  guards' AI (`EAIController`); the camera class calls none of them.
+- Co-op, two copies on one PC, Training: the host's copy had the flag on both players. The map has no hostile guards.
