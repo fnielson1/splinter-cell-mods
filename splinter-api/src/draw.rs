@@ -6,13 +6,18 @@
 use crate::{hooks, lock, log, Callbacks};
 use splinter_api_sdk::{is_versus, wide, FrameFn};
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::{Mutex, Once};
+use std::time::Duration;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Memory::{VirtualProtect, PAGE_EXECUTE_READWRITE};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+mod screenshot;
 
 /// Where the two Direct3D versions differ: names and vtable positions.
 pub struct D3d {
@@ -127,6 +132,7 @@ unsafe fn note_size(params: *const u32) {
 unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kind: u32, focus: Ptr, flags: u32, params: *mut u32, out: *mut *mut c_void) -> i32 {
     let original: CreateDevice = std::mem::transmute(ORIG_CREATE_DEVICE.load(Relaxed));
     let result = original(d3d, adapter, kind, focus, flags, params, out);
+    WINDOW.store(focus as usize, Relaxed);
     log(&format!("CreateDevice -> 0x{:08X}", result as u32));
     if let Some(api) = API.get() {
         if result >= 0 && !out.is_null() && !(*out).is_null() {
@@ -150,6 +156,10 @@ unsafe extern "system" fn hook_present(device: *mut c_void, src: Ptr, dst: Ptr, 
     if let Some(api) = API.get() {
         draw(api, device);
     }
+    if !window.is_null() {
+        WINDOW.store(window as usize, Relaxed);
+    }
+    take_screenshot(device);
     let original: Present = std::mem::transmute(ORIG_PRESENT.load(Relaxed));
     original(device, src, dst, window, dirty)
 }
@@ -161,6 +171,40 @@ unsafe extern "system" fn hook_reset(device: *mut c_void, params: *mut u32) -> i
         note_size(params);
     }
     result
+}
+
+static WINDOW: AtomicUsize = AtomicUsize::new(0);
+
+/// The back buffer's size.
+pub fn size() -> (u32, u32) {
+    (SCREEN_W.load(Relaxed), SCREEN_H.load(Relaxed))
+}
+
+/// The game's window, or 0 before there is one.
+pub fn window() -> usize {
+    WINDOW.load(Relaxed)
+}
+
+/// A screenshot wanted from the render thread, and where to answer.
+type Shot = (PathBuf, SyncSender<Result<(), String>>);
+static SHOT: Mutex<Option<Shot>> = Mutex::new(None);
+
+/// Saves the next frame drawn as a BMP file. Direct3D 9 only.
+pub fn screenshot(path: PathBuf) -> Result<(), String> {
+    let (done, wait) = sync_channel(1);
+    *lock(&SHOT) = Some((path, done));
+    wait.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| {
+        lock(&SHOT).take();
+        Err("the game drew no frame in 5 s".into())
+    })
+}
+
+unsafe fn take_screenshot(device: *mut c_void) {
+    let Some((path, done)) = lock(&SHOT).take() else { return };
+    let saved = screenshot::read(device).and_then(|(w, h, pixels)| {
+        std::fs::write(&path, screenshot::bmp(w, h, &pixels)).map_err(|e| format!("cannot write the file: {e}"))
+    });
+    let _ = done.send(saved);
 }
 
 static FRAME_CALLBACKS: Callbacks<FrameFn> = Callbacks::new();

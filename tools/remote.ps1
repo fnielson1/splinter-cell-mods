@@ -1,0 +1,59 @@
+# Drives a running copy of the game through SplinterAPI's remote control, which
+# must be on: [remote] enabled=1 in System\scripts\SplinterAPI.ini.
+#
+#   .\tools\remote.ps1                              lists the copies
+#   .\tools\remote.ps1 -Id 1234 'tap w 1000'        sends commands, in order
+#   .\tools\remote.ps1 -Id 1234 'shot menu.png'     saves a screenshot
+#
+# Commands: status, down <key>, up <key>, tap <key> [ms], move <dx> <dy> [ms],
+# wait <ms>, shot <file.png>. Held keys are released when this script ends.
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [Parameter(Position = 0)][int]$Id,
+    [Parameter(ValueFromRemainingArguments)][string[]]$Command,
+    [int]$ShotWidth = 960
+)
+$ErrorActionPreference = 'Stop'
+
+if (-not $Id) {
+    [IO.Directory]::GetFiles('\\.\pipe\') | ForEach-Object {
+        if ($_ -match 'SplinterAPI-(\d+)$') {
+            $game = Get-Process -Id $Matches[1]
+            '{0}  {1}  started {2:HH:mm:ss}' -f $game.Id, $game.ProcessName, $game.StartTime
+        }
+    }
+    return
+}
+
+$pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "SplinterAPI-$Id", [IO.Pipes.PipeDirection]::InOut)
+$pipe.Connect(3000)
+try {
+    $writer = [IO.StreamWriter]::new($pipe, [Text.UTF8Encoding]::new($false))
+    $writer.AutoFlush = $true
+    $reader = [IO.StreamReader]::new($pipe)
+    foreach ($line in $Command) {
+        $png = $null
+        if ($line -match '^shot\s+(.+)$') {
+            $png = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Matches[1])
+            $bmp = [IO.Path]::ChangeExtension($png, '.tmp.bmp')
+            $line = "shot $bmp"
+        }
+        $writer.WriteLine($line)
+        $reply = $reader.ReadLine()
+        if ($reply -notmatch '^ok') { throw "$line -> $reply" }
+        if ($png) {
+            Add-Type -AssemblyName System.Drawing
+            $full = [Drawing.Image]::FromFile($bmp)
+            $height = [int]($full.Height * $ShotWidth / $full.Width)
+            $small = [Drawing.Bitmap]::new($ShotWidth, $height)
+            $graphics = [Drawing.Graphics]::FromImage($small)
+            $graphics.DrawImage($full, 0, 0, $ShotWidth, $height)
+            $small.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+            $graphics.Dispose(); $small.Dispose(); $full.Dispose()
+            Remove-Item $bmp
+            $png
+        } elseif ($reply.Length -gt 3) {
+            $reply.Substring(3)
+        }
+    }
+} finally { $pipe.Dispose() }

@@ -29,9 +29,19 @@ When mods add more settings than fit under Settings > Controls, the rows between
 the key list and the buttons get their own scrollbar. The mouse wheel and arrow
 keys work too.
 
+Remote control, off unless you turn it on: lets a program on this PC send
+keyboard and mouse input to the game and take screenshots, for testing. Co-op
+and single player only. Turning the camera needs the Widescreen Fix. To turn it on, create System\scripts\SplinterAPI.ini
+with these two lines and restart the game:
+  [remote]
+  enabled=1
+While it is on, any program running as you can control the game, so turn it off
+again afterwards. Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
+The commands are listed in tools\remote.ps1 in the source.
+
 Uninstall (only once no mod needs it) by deleting these from the game folder:
   System\d3d9.dll
-  System\scripts\SplinterAPI.asi and SplinterAPI.log
+  System\scripts\SplinterAPI.asi, SplinterAPI.log and SplinterAPI.ini
   Versus\System\d3d8.dll
   Versus\System\scripts\SplinterAPI.asi and SplinterAPI.log
   splinterapi-README.txt

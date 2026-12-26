@@ -5,6 +5,8 @@
 //! registers what it wants from them. Registering is what gets a part of the game
 //! hooked. Menu features are hooked at once, because the game reads its menus
 //! early; network, file and keyboard hooks wait until the game creates Direct3D.
+//!
+//! The one feature of its own that hooks anything is remote control, when turned on.
 
 mod draw;
 mod hooks;
@@ -14,6 +16,7 @@ mod menu;
 mod mouse;
 mod net;
 mod page;
+mod remote;
 mod signature;
 
 use splinter_api_sdk::*;
@@ -110,6 +113,10 @@ pub unsafe extern "system" fn get(
 #[no_mangle]
 pub extern "system" fn InitializeASI() {
     start();
+    // Versus has its own input and Direct3D, which remote control leaves alone
+    if let Some(files) = FILES.get().filter(|_| !is_versus()) {
+        remote::start(files.ini_int("remote", "enabled", 0) == 1);
+    }
     // The game reads no window messages while it plays a video, so after a few
     // seconds Windows would cover it with a still "(Not Responding)" window,
     // which looks like a freeze for the minutes the video lasts.
