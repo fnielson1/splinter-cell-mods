@@ -6,7 +6,7 @@ mod api;
 mod files;
 
 pub use abi::*;
-pub use api::{load, Capture, Panel, SplinterApi};
+pub use api::{load, Capture, Input, Panel, SplinterApi};
 pub use files::{wide, Files};
 
 /// Whether this is the Versus game, which is a different program with Direct3D 8.

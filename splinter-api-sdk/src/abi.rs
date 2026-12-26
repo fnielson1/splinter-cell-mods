@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 1;
+pub const MINOR: u32 = 2;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -94,6 +94,13 @@ pub struct Table {
     pub add_checkbox:
         unsafe extern "system" fn(label: *const u16, len: usize, get: CheckboxGetFn, set: CheckboxSetFn) -> bool,
     pub add_button: unsafe extern "system" fn(label: *const u16, len: usize, press: ButtonFn) -> bool,
+    // added in 1.2
+    /// A handle for sending input, or 0.
+    pub input_create: extern "system" fn() -> u32,
+    pub input_key: extern "system" fn(input: u32, scan_code: u32, down: u8) -> bool,
+    pub input_button: extern "system" fn(input: u32, button: u32, down: u8) -> bool,
+    pub input_move: extern "system" fn(input: u32, x: i32, y: i32) -> bool,
+    pub input_release: extern "system" fn(input: u32),
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

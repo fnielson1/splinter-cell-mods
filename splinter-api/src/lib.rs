@@ -10,6 +10,7 @@
 
 mod draw;
 mod hooks;
+mod input;
 mod keyboard;
 mod maps;
 mod menu;
@@ -83,6 +84,11 @@ static TABLE: Table = Table {
     add_slider: menu::add_slider,
     add_checkbox: menu::add_checkbox,
     add_button: menu::add_button,
+    input_create: input::input_create,
+    input_key: input::input_key,
+    input_button: input::input_button,
+    input_move: input::input_move,
+    input_release: input::input_release,
 };
 
 /// # Safety

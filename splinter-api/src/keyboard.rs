@@ -1,8 +1,9 @@
 //! Hides the keyboard from the game while a mod captures it, by hooking both ways
 //! the game can receive keys: window messages and DirectInput. Reading keys with
-//! GetAsyncKeyState still works, which is how a mod takes its input.
+//! GetAsyncKeyState still works, which is how a mod takes its input. Keys a mod
+//! sends are let through.
 
-use crate::{hooks, lock, log};
+use crate::{hooks, input, lock, log};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
@@ -13,6 +14,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_KEYFIRST, WM_KEYLAST};
 static HOLDERS: Mutex<Vec<bool>> = Mutex::new(Vec::new());
 /// Whether any does.
 static BLOCK: AtomicBool = AtomicBool::new(false);
+/// The message hooks are in place.
+static HOOKED: AtomicBool = AtomicBool::new(false);
+
+pub fn hooked() -> bool {
+    HOOKED.load(Relaxed)
+}
 
 /// Returns a handle, counted from 1.
 fn add(holders: &mut Vec<bool>) -> u32 {
@@ -54,8 +61,11 @@ macro_rules! blockers {
         unsafe extern "system" fn $peek(msg: *mut MSG, window: *mut c_void, min: u32, max: u32, remove: u32) -> i32 {
             let f: PeekMessage = std::mem::transmute($peek_orig.load(Relaxed));
             let result = f(msg, window, min, max, remove);
-            if result != 0 && BLOCK.load(Relaxed) && (WM_KEYFIRST..=WM_KEYLAST).contains(&(*msg).message) {
-                (*msg).message = 0;
+            if result != 0 && (WM_KEYFIRST..=WM_KEYLAST).contains(&(*msg).message) {
+                let from_a_mod = input::take_mark(&mut (*msg).lParam);
+                if !from_a_mod && BLOCK.load(Relaxed) {
+                    (*msg).message = 0;
+                }
             }
             result
         }
@@ -138,7 +148,7 @@ pub unsafe fn install() {
                 }
             }
         }
-        hooks::enable();
+        HOOKED.store(hooks::enable() && a && w, Relaxed);
         log(&format!("keyboard hooks: PeekMessage {a}/{w}, DirectInput devices {}", devices.len()));
     });
 }

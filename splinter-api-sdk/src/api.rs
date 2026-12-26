@@ -68,6 +68,46 @@ pub struct Capture {
     id: u32,
 }
 
+/// Sends keyboard and mouse input to the game. It can be used from any thread and
+/// never waits. The game holds a key until it is released, so to tap one, release
+/// it in a later frame.
+///
+/// Input is only taken while the game's window has the focus, and what is held is
+/// released when it loses it. The calls return false when it was not taken.
+///
+/// Keys that are held also read as down to `GetAsyncKeyState`, so a mod that
+/// watches the player's keys sees these too.
+#[derive(Clone, Copy)]
+pub struct Input {
+    api: SplinterApi,
+    id: u32,
+}
+
+impl Input {
+    /// `scan_code` is a DirectInput one (`DIK_*`): W is 0x11, E 0x12, Space 0x39,
+    /// left Ctrl 0x1D.
+    pub fn key(&self, scan_code: u8, down: bool) -> bool {
+        unsafe { ((*self.api.0).input_key)(self.id, scan_code as u32, down as u8) }
+    }
+
+    /// Buttons are counted from 0: left, right, middle and the two side buttons.
+    pub fn button(&self, button: u8, down: bool) -> bool {
+        unsafe { ((*self.api.0).input_button)(self.id, button as u32, down as u8) }
+    }
+
+    /// Moves the mouse, right and down being positive. Turning and aiming need the
+    /// Widescreen Fix's raw mouse input, and how far the view turns depends on the
+    /// player's sensitivity and zoom.
+    pub fn mouse_move(&self, x: i32, y: i32) -> bool {
+        unsafe { ((*self.api.0).input_move)(self.id, x, y) }
+    }
+
+    /// Releases every key and button this handle holds.
+    pub fn release(&self) {
+        unsafe { ((*self.api.0).input_release)(self.id) }
+    }
+}
+
 impl Panel {
     /// Shows these lines. None hides the panel.
     pub fn set(&self, lines: &[String]) {
@@ -92,6 +132,15 @@ impl SplinterApi {
     pub fn capture(self) -> Option<Capture> {
         let id = unsafe { ((*self.0).capture_create)() };
         (id != 0).then_some(Capture { api: self, id })
+    }
+
+    /// A way to send input to the game. None in Versus. Needs 1.2.
+    pub fn input(self) -> Option<Input> {
+        if !self.has(2) {
+            return None;
+        }
+        let id = unsafe { ((*self.0).input_create)() };
+        (id != 0).then_some(Input { api: self, id })
     }
 
     pub fn on_frame(self, callback: FrameFn) -> bool {
@@ -176,6 +225,30 @@ mod tests {
         let api = unsafe { ask(version_1_0, 0) }.expect("1.0 serves it");
         assert!(!api.add_checkbox("BOX", value, changed));
         assert!(!api.add_button("BUTTON", pressed));
+    }
+
+    /// Stands in for SplinterAPI 1.1, whose table stops before `input_create`.
+    unsafe extern "system" fn version_1_1(
+        major: u32,
+        minor: u32,
+        installed_major: *mut u32,
+        installed_minor: *mut u32,
+    ) -> *const Table {
+        *installed_major = 1;
+        *installed_minor = 1;
+        if !compatible((1, 1), (major, minor)) {
+            return std::ptr::null();
+        }
+        let table = Box::leak(Box::new(MaybeUninit::<Table>::zeroed())).as_mut_ptr().cast::<u8>();
+        table.add(offset_of!(Table, major)).cast::<u32>().write(1);
+        table.add(offset_of!(Table, minor)).cast::<u32>().write(1);
+        table.cast_const().cast()
+    }
+
+    #[test]
+    fn input_is_unavailable_on_1_1() {
+        let api = unsafe { ask(version_1_1, 0) }.expect("1.1 serves it");
+        assert!(api.input().is_none());
     }
 
     #[test]
