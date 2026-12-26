@@ -3,10 +3,19 @@ SplinterAPI for Splinter Cell Chaos Theory
 Does the hooking into the game for the other mods, which need it. This download
 also has the ASI loader that loads the mods.
 
-On its own it changes one thing: the game's long videos, such as the one that
+On its own it changes two things. First, the game's long videos, such as the one that
 starts a new solo game, stay visible. Without it Windows covers them with a still
 "(Not Responding)" picture after a few seconds, which looks like a freeze. The
 catch: if the game ever really hangs, close it from Task Manager.
+
+Second, it fixes a co-op disconnect. The game stops updating some guards that
+are not on your screen, so the two players' games drift apart and the session
+ends, on Panama as soon as the mission starts. In co-op those guards are now
+updated too. Both players need SplinterAPI 1.7.0 or newer: with it on one PC
+only, expect the same disconnect. To turn the fix off, add these two lines to
+System\scripts\SplinterAPI.ini on both PCs:
+  [coop]
+  sync_fix=0
 
 For the Steam version of the game. Provides interface 1.3.
 
