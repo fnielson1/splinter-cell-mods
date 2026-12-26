@@ -1,9 +1,10 @@
 //! What mods share with SplinterAPI: the interface between them, and the ini and
-//! log files each one keeps next to itself.
+//! log files each one keeps next to itself, and finding code in the game.
 
 mod abi;
 mod api;
 mod files;
+pub mod signature;
 
 pub use abi::*;
 pub use api::{load, Capture, Input, Panel, SplinterApi};

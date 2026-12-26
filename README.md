@@ -7,6 +7,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | SplinterAPI | Does the hooking into the game for the other mods, which need it |
 | [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
 | [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
+| [cheats](cheats/README.txt) | Cheats switched in the settings; so far invisibility to the guards (co-op and single player) |
 
 ## Install
 
@@ -19,6 +20,7 @@ its own version:
 | [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.1 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
+| [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
@@ -53,6 +55,7 @@ SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
     splinter-api-sdk  what mods share with it: the interface, ini and log files
     ip-overlay        the IP overlay (an .asi plugin)
     menu-mouse        the menu mouse mod (an .asi plugin)
+    cheats            the cheats (an .asi plugin)
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 
 Every mod is an `.asi` plugin in the game's `scripts` folder. A new mod needs its

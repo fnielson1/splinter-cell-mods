@@ -5,7 +5,7 @@ name: Release
 
 on:
   push:
-    tags: ['splinterapi-v*', 'ipoverlay-v*', 'menumouse-v*']
+    tags: ['splinterapi-v*', 'ipoverlay-v*', 'menumouse-v*', 'cheats-v*']
   workflow_dispatch:
 
 permissions:

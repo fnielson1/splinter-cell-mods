@@ -18,7 +18,6 @@ mod mouse;
 mod net;
 mod page;
 mod remote;
-mod signature;
 
 use splinter_api_sdk::*;
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};

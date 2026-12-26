@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["ip-overlay", "menu-mouse", "splinter-api", "splinter-api-sdk"]
+members = ["cheats", "ip-overlay", "menu-mouse", "splinter-api", "splinter-api-sdk"]
 
 [profile.release]
 panic = "abort"
