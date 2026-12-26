@@ -24,3 +24,11 @@ function that takes an actor as a target (`ValidTargets`); nothing else calls it
   alert returned it to patrol.
 - NuclearPlant, turret: box off, alert and the player lost 300 of 450 health; box on, same spot, patrol for 15 s with
   full health.
+
+## Co-op check (2026-12-26, two copies on one PC, Nuclear Plant): incomplete
+
+- With the box ticked, both copies showed both players invisible and the sensor and mine settings changed, and the
+  untouched mission stayed connected for five minutes.
+- Whether devices ignore the players in co-op was not shown. The test moves a player by writing its position, which
+  disconnects a co-op session, with the box off too. The "nothing detected" readings taken after a drop do not count.
+- The co-op map has no placed wall mines, only the ones the players carry.

@@ -27,3 +27,11 @@
   the mine stayed armed.
 - Bank laser: box off, the beam was cut at the player, the branch that raises the alarm; on, never cut.
 - ChemBunker motion sensor: box off, it recorded the player as detected; on, nothing.
+
+## Co-op check (2026-12-26, two copies on one PC, Nuclear Plant): incomplete
+
+- With the box ticked, both copies showed both players invisible and the sensor and mine settings changed, and the
+  untouched mission stayed connected for five minutes.
+- Whether devices ignore the players in co-op was not shown. The test moves a player by writing its position, which
+  disconnects a co-op session, with the box off too. The "nothing detected" readings taken after a drop do not count.
+- The co-op map has no placed wall mines, only the ones the players carry.
