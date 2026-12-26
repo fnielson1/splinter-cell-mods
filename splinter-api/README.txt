@@ -8,7 +8,7 @@ starts a new solo game, stay visible. Without it Windows covers them with a stil
 "(Not Responding)" picture after a few seconds, which looks like a freeze. The
 catch: if the game ever really hangs, close it from Task Manager.
 
-For the Steam version of the game. Provides interface 1.1.
+For the Steam version of the game. Provides interface 1.2.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -28,6 +28,10 @@ Updating: extract the newer zip over the old one. The mods are not touched.
 When mods add more settings than fit under Settings > Controls, the rows between
 the key list and the buttons get their own scrollbar. The mouse wheel and arrow
 keys work too.
+
+Mods can send keyboard and mouse input to the game through SplinterAPI, only
+while its window has the focus and not in Versus. Install only mods you trust,
+as with any mod. Turning the camera and aiming need the Widescreen Fix.
 
 Remote control, off unless you turn it on: lets a program on this PC send
 keyboard and mouse input to the game and take screenshots, for testing. Co-op
