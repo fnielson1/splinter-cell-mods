@@ -6,13 +6,6 @@ problems without a person at the keyboard.
 
 ## Requirements
 
-### Requirement: Off unless turned on
-Remote control SHALL be available only when the user has turned it on in SplinterAPI's settings file.
-
-#### Scenario: Default install
-- **WHEN** the game runs without the setting
-- **THEN** no program can send it input or take its screenshots through SplinterAPI
-
 ### Requirement: Local programs only
 Remote control SHALL accept commands only from programs on the same PC running as the same user.
 
@@ -59,3 +52,15 @@ A command that cannot be carried out SHALL be answered with the reason, and the 
 #### Scenario: Unknown key
 - **WHEN** a program sends a key name that does not exist
 - **THEN** it receives an error naming the key
+
+### Requirement: On unless turned off
+Remote control SHALL be available in co-op and single player unless the user has turned it off in SplinterAPI's settings
+file.
+
+#### Scenario: Default install
+- **WHEN** the game runs without the setting
+- **THEN** a program on the same PC can send it input and take its screenshots
+
+#### Scenario: Turned off
+- **WHEN** the game runs with the setting turned off
+- **THEN** no program can send it input or take its screenshots through SplinterAPI
