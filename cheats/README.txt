@@ -34,8 +34,10 @@ It is not silence: guards still hear you and come to look, though they cannot se
 you when they get there. A mine still goes off if it is shot. You still see
 yourself as usual.
 
-In co-op the host's box counts, and it covers both players, because the host's
-game runs the guards, cameras, mines and the rest. A box ticked by the player who joined does nothing.
+In co-op, both players must set the box the same way before starting the mission.
+Each PC runs the guards, cameras, mines and the rest for itself, and the box
+only changes the PC it is ticked on. If only one of you has it ticked, the two
+games stop agreeing once a guard would see a player, and the session ends.
 
 Does not work in Versus.
 
