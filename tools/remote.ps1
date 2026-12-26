@@ -1,5 +1,5 @@
 # Drives a running copy of the game through SplinterAPI's remote control, which
-# must be on: [remote] enabled=1 in System\scripts\SplinterAPI.ini.
+# is on unless System\scripts\SplinterAPI.ini has [remote] enabled=0.
 #
 #   .\tools\remote.ps1                              lists the copies
 #   .\tools\remote.ps1 -Id 1234 'tap w 1000'        sends commands, in order

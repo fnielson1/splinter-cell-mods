@@ -1,6 +1,6 @@
 //! Remote control: a program on the same PC sends keyboard and mouse input to
 //! this copy of the game and takes screenshots of it, over the named pipe
-//! `\\.\pipe\SplinterAPI-<pid>`. Off unless `[remote] enabled=1` is set.
+//! `\\.\pipe\SplinterAPI-<pid>`. On unless `[remote] enabled=0` is set.
 //!
 //! The input is given to the game from inside (see `input`), so it also reaches a
 //! copy whose window does not have focus.
@@ -124,7 +124,7 @@ unsafe extern "system" fn active_window() -> usize {
     window_query(&ACTIVE)
 }
 
-/// Turns remote control on if the settings file asks for it.
+/// Turns remote control on unless the settings file says not to.
 pub fn start(enabled: bool) {
     if !enabled {
         return;

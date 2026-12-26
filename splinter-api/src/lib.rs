@@ -6,7 +6,7 @@
 //! hooked. Menu features are hooked at once, because the game reads its menus
 //! early; network, file and keyboard hooks wait until the game creates Direct3D.
 //!
-//! The one feature of its own that hooks anything is remote control, when turned on.
+//! The one feature of its own that hooks anything is remote control, unless turned off.
 
 mod draw;
 mod hooks;
@@ -121,7 +121,7 @@ pub extern "system" fn InitializeASI() {
     start();
     // Versus has its own input and Direct3D, which remote control leaves alone
     if let Some(files) = FILES.get().filter(|_| !is_versus()) {
-        remote::start(files.ini_int("remote", "enabled", 0) == 1);
+        remote::start(files.ini_int("remote", "enabled", 1) != 0);
     }
     // The game reads no window messages while it plays a video, so after a few
     // seconds Windows would cover it with a still "(Not Responding)" window,
