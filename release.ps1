@@ -9,6 +9,7 @@ $info = @{
     splinterapi = @{ Name = 'SplinterAPI'; Folder = 'splinter-api'; Paths = 'splinter-api', 'splinter-api-sdk', 'asi-loader' }
     ipoverlay   = @{ Name = 'IPOverlay';   Folder = 'ip-overlay';   Paths = 'ip-overlay', 'splinter-api-sdk' }
     menumouse   = @{ Name = 'MenuMouse';   Folder = 'menu-mouse';   Paths = 'menu-mouse', 'splinter-api-sdk' }
+    cheats      = @{ Name = 'Cheats';      Folder = 'cheats';       Paths = 'cheats', 'splinter-api-sdk' }
 }[$part]
 if (-not $info) { throw "No part for the tag $Tag" }
 

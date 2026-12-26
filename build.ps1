@@ -11,6 +11,7 @@ $parts = [ordered]@{
     splinterapi = @{ Folder = 'splinter-api'; Name = 'SplinterAPI' }
     ipoverlay   = @{ Folder = 'ip-overlay';   Name = 'IPOverlay' }
     menumouse   = @{ Folder = 'menu-mouse';   Name = 'MenuMouse' }
+    cheats      = @{ Folder = 'cheats';       Name = 'Cheats' }
 }
 
 function Get-PartVersion([string]$key) {

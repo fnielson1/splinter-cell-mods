@@ -2,7 +2,8 @@
 //! quick inventory (Ctrl) are drawn by the game's Magma UI, which adds the
 //! movement to its cursor one to one; aiming does not go through here.
 
-use crate::{hooks, log, signature, Callbacks};
+use crate::{hooks, log, Callbacks};
+use splinter_api_sdk::signature;
 use splinter_api_sdk::{is_versus, MouseFn, AXIS_X, AXIS_Y};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};

@@ -2,7 +2,8 @@
 //! that asked for them and scrolls them.
 
 use crate::page::{self, crc32, Kind, Part, Shape};
-use crate::{hooks, lock, log, signature};
+use crate::{hooks, lock, log};
+use splinter_api_sdk::signature;
 use splinter_api_sdk::{is_versus, ButtonFn, CheckboxGetFn, CheckboxSetFn, SliderGetFn, SliderSetFn};
 use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
