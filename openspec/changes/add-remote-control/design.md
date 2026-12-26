@@ -50,7 +50,8 @@ the DLL.
 
 - Verified in game on unfocused copies: menus, walking, turning the camera, held keys released when the program dies,
   screenshots of a covered window, and no pipe with the setting off.
-- Not verified: the effect of mouse buttons.
+- Also verified on the host in Seoul 3: choosing a weapon in the quick inventory (hold lctrl, move, release), and, once
+  it is drawn (e), firing with mouse1 and the pistol jammer with mouse2.
 - Hosting from this PC, co-op Panama disconnected both copies about 2 s after the map opened, so the closet was not
   reached. Training and Seoul 3 stayed connected.
 - Panama still disconnected without each of: the two mods; DSOAL; Xidi; the older ASI loaders (`msacm32.dll`,
