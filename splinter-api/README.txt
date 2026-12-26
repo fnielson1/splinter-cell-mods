@@ -33,14 +33,14 @@ Mods can send keyboard and mouse input to the game through SplinterAPI, only
 while its window has the focus and not in Versus. Install only mods you trust,
 as with any mod. Turning the camera and aiming need the Widescreen Fix.
 
-Remote control, off unless you turn it on: lets a program on this PC send
-keyboard and mouse input to the game and take screenshots, for testing. Co-op
-and single player only. Turning the camera needs the Widescreen Fix. To turn it on, create System\scripts\SplinterAPI.ini
-with these two lines and restart the game:
+Remote control, on unless you turn it off: lets a program on this PC send
+keyboard and mouse input to the game and take screenshots. Co-op and single
+player only. Turning the camera needs the Widescreen Fix. Any program running as
+you can control the game while it is on. To turn it off, create
+System\scripts\SplinterAPI.ini with these two lines and restart the game:
   [remote]
-  enabled=1
-While it is on, any program running as you can control the game, so turn it off
-again afterwards. Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
+  enabled=0
+Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 
 Uninstall (only once no mod needs it) by deleting these from the game folder:
