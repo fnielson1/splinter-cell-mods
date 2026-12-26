@@ -8,7 +8,7 @@ starts a new solo game, stay visible. Without it Windows covers them with a stil
 "(Not Responding)" picture after a few seconds, which looks like a freeze. The
 catch: if the game ever really hangs, close it from Task Manager.
 
-For the Steam version of the game. Provides interface 1.2.
+For the Steam version of the game. Provides interface 1.3.
 
 Install it first, then the mods you want:
   1. Close the game.

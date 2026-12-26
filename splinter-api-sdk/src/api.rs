@@ -159,6 +159,11 @@ impl SplinterApi {
         unsafe { ((*self.0).on_mouse)(callback) }
     }
 
+    /// Asks about each actor a security camera or turret sees. Needs 1.3.
+    pub fn on_sight(self, callback: SightFn) -> bool {
+        self.has(3) && unsafe { ((*self.0).on_sight)(callback) }
+    }
+
     /// Adds a slider to Settings > Controls.
     pub fn add_slider(self, label: &str, get: SliderGetFn, set: SliderSetFn) -> bool {
         let label: Vec<u16> = label.encode_utf16().collect();
@@ -219,6 +224,9 @@ mod tests {
     }
     extern "system" fn changed(_: u8) {}
     extern "system" fn pressed() {}
+    extern "system" fn unseen(_: *const std::ffi::c_void) -> u8 {
+        0
+    }
 
     #[test]
     fn a_mod_needing_only_1_0_runs_on_1_0_without_the_newer_settings() {
@@ -249,6 +257,7 @@ mod tests {
     fn input_is_unavailable_on_1_1() {
         let api = unsafe { ask(version_1_1, 0) }.expect("1.1 serves it");
         assert!(api.input().is_none());
+        assert!(!api.on_sight(unseen));
     }
 
     #[test]
