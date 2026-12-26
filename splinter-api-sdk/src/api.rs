@@ -159,7 +159,8 @@ impl SplinterApi {
         unsafe { ((*self.0).on_mouse)(callback) }
     }
 
-    /// Asks about each actor a security camera or turret sees. Needs 1.3.
+    /// Asks about each actor a security camera or turret sees, or a laser beam
+    /// hits. SplinterAPI 1.5.0 does not yet ask for lasers. Needs 1.3.
     pub fn on_sight(self, callback: SightFn) -> bool {
         self.has(3) && unsafe { ((*self.0).on_sight)(callback) }
     }
