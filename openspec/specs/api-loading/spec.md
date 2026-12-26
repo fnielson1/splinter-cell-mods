@@ -32,12 +32,16 @@ A mod SHALL log that SplinterAPI is missing and leave the game unchanged.
 - **THEN** the game starts and plays normally and the mod's log names the missing file
 
 ### Requirement: Only requested parts of the game are hooked
-The API SHALL change a part of the game only when a loaded mod has asked for the feature that needs it. Keeping videos
-visible is the one exception.
+The API SHALL change a part of the game only when a loaded mod has asked for the feature that needs it, or the user has
+turned on a feature of the API's own. Keeping videos visible is the one exception that needs neither.
 
 #### Scenario: Only menu mouse installed
-- **WHEN** the game runs with SplinterAPI and menu mouse alone
+- **WHEN** the game runs with SplinterAPI and menu mouse alone, with remote control off
 - **THEN** no network, file, keyboard or drawing functions are hooked
+
+#### Scenario: Remote control turned on
+- **WHEN** the game runs with remote control on and no mods
+- **THEN** only the input and drawing functions remote control needs are hooked
 
 ### Requirement: Videos stay visible
 The API SHALL stop Windows from covering the game's window with its "(Not Responding)" picture, with or without mods.
