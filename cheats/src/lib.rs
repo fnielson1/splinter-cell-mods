@@ -2,12 +2,14 @@
 //! checkbox SplinterAPI adds to the game's settings.
 //!
 //! Invisibility sets the engine's own `Pawn.bInvisible` on the players, which the
-//! game's AI checks before it looks for them.
+//! game's AI checks before it looks for them. The security cameras and turrets do
+//! not, so SplinterAPI is asked to hide those players from them.
 
 mod game;
 
 use game::{Game, Players};
 use splinter_api_sdk::{load, Files};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, Once, OnceLock};
 
@@ -43,6 +45,13 @@ extern "system" fn frame() {
     }
 }
 
+/// Whether a camera or turret is to ignore this actor.
+extern "system" fn unseen(actor: *const c_void) -> u8 {
+    let players = PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
+    let hidden = players.as_ref().is_some_and(|players| players.hides(actor as usize));
+    (hidden && INVISIBLE.load(Relaxed)) as u8
+}
+
 /// Called by the ASI loader after it has loaded this file.
 #[no_mangle]
 pub extern "system" fn InitializeASI() {
@@ -64,6 +73,10 @@ pub extern "system" fn InitializeASI() {
         *PLAYERS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Players::new(game));
         if !api.on_frame(frame) {
             return log("SplinterAPI cannot call this mod every frame: see SplinterAPI.log");
+        }
+        // guards are fooled without this, so this failing is not fatal
+        if !api.on_sight(unseen) {
+            log("cameras and turrets still see you: needs SplinterAPI 1.5.0 or newer, see SplinterAPI.log");
         }
         // the ini still works without the box, so this failing is not fatal
         if !api.add_checkbox("INVISIBILITY", invisibility, invisibility_changed) {

@@ -147,13 +147,15 @@ pub struct Players {
     /// The player controllers last seen, with their places in the object array.
     controllers: Vec<(u32, usize)>,
     wait: u32,
+    /// The pawns made invisible in the last frame.
+    pawns: Vec<usize>,
     was_on: bool,
     count: usize,
 }
 
 impl Players {
     pub fn new(game: Game) -> Players {
-        Players { game, layout: None, controllers: Vec::new(), wait: 0, was_on: false, count: 0 }
+        Players { game, layout: None, controllers: Vec::new(), wait: 0, pawns: Vec::new(), was_on: false, count: 0 }
     }
 
     /// Call once per frame. Gives the number of players made invisible when it
@@ -173,8 +175,8 @@ impl Players {
         }
         self.wait -= 1;
         self.was_on = on;
+        self.pawns.clear();
         let layout = self.layout?;
-        let mut count = 0;
         for &(index, controller) in &self.controllers {
             let controller = controller as *const u8;
             if !self.game.alive(index, controller) {
@@ -187,12 +189,20 @@ impl Players {
             let flags = pawn.add(layout.invisible).cast::<u32>().cast_mut();
             let value = flags.read_unaligned();
             flags.write_unaligned(if on { value | layout.mask } else { value & !layout.mask });
-            count += on as usize;
+            if on {
+                self.pawns.push(pawn as usize);
+            }
         }
+        let count = self.pawns.len();
         (count != self.count).then(|| {
             self.count = count;
             count
         })
+    }
+
+    /// Whether this actor is a player's pawn that was made invisible.
+    pub fn hides(&self, actor: usize) -> bool {
+        self.pawns.contains(&actor)
     }
 
     unsafe fn look(&mut self) {
@@ -285,8 +295,11 @@ mod tests {
         let (mut players, player, guard) = world();
         assert_eq!(unsafe { players.apply(true) }, Some(1));
         assert_eq!((player[0x50 / 4], guard[0x50 / 4]), (0x81, 1));
+        assert!(players.hides(player.as_ptr() as usize));
+        assert!(!players.hides(guard.as_ptr() as usize));
         assert_eq!(unsafe { players.apply(true) }, None, "no change to report");
         assert_eq!(unsafe { players.apply(false) }, Some(0));
+        assert!(!players.hides(player.as_ptr() as usize));
         assert_eq!(player[0x50 / 4], 1);
     }
 

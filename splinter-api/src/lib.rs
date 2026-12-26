@@ -18,6 +18,7 @@ mod mouse;
 mod net;
 mod page;
 mod remote;
+mod sight;
 
 use splinter_api_sdk::*;
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
@@ -88,6 +89,7 @@ static TABLE: Table = Table {
     input_button: input::input_button,
     input_move: input::input_move,
     input_release: input::input_release,
+    on_sight: sight::on_sight,
 };
 
 /// # Safety

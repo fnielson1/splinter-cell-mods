@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 2;
+pub const MINOR: u32 = 3;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -62,6 +62,9 @@ pub type SendFn =
 pub type ReceiveFn = unsafe extern "system" fn(via: u32, from: *mut Endpoint);
 /// `to` is null when the call has no IPv4 destination.
 pub type ConnectFn = unsafe extern "system" fn(via: u32, to: *const Endpoint);
+/// Whether the security cameras and turrets are to ignore this actor, when not 0.
+/// Runs on the game's thread.
+pub type SightFn = extern "system" fn(actor: *const std::ffi::c_void) -> u8;
 /// A slider runs from 0 to 200.
 pub type SliderGetFn = extern "system" fn() -> f32;
 pub type SliderSetFn = extern "system" fn(value: f32);
@@ -101,6 +104,8 @@ pub struct Table {
     pub input_button: extern "system" fn(input: u32, button: u32, down: u8) -> bool,
     pub input_move: extern "system" fn(input: u32, x: i32, y: i32) -> bool,
     pub input_release: extern "system" fn(input: u32),
+    // added in 1.3
+    pub on_sight: extern "system" fn(callback: SightFn) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot
