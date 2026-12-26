@@ -9,5 +9,5 @@
 ## 2. In-game check
 
 - [x] 2.1 In a solo mission, verify the box, that a guard does not see the player, and record it in design.md
-- [ ] 2.2 Untick the box in a mission and verify guards see the player again
-- [ ] 2.3 Try co-op, cameras and gunfire
+- [x] 2.2 Untick the box in a mission and verify guards see the player again
+- [x] 2.3 Try co-op, cameras and gunfire; results in design.md

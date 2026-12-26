@@ -20,8 +20,10 @@ System\scripts\Cheats.ini.
 
 INVISIBILITY is the game's own invisibility flag, which the AI checks before it
 looks for you. It is not silence: guards still hear you and come to look, though
-they cannot see you when they get there. You still see yourself as usual. Cameras
-and turrets have not been tried.
+they cannot see you when they get there. You still see yourself as usual. 
+
+Security cameras still see you: they do not check the flag. Turrets have not
+been tried.
 
 In co-op the host's box counts, and it covers both players, because the host's
 game runs the guards. A box ticked by the player who joined does nothing.
