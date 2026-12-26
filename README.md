@@ -67,7 +67,7 @@ the release workflow's tags.
 A mod does not hook the game itself. It depends on `splinter-api-sdk`, calls
 `load` in `InitializeASI` with the oldest interface minor version that serves it,
 and registers what it wants: text panels, frames,
-keyboard capture, network traffic, map changes, what cameras and turrets see,
+keyboard capture, network traffic, map changes, what cameras, turrets and lasers see,
 menu mouse movement, or settings.
 See `menu-mouse/src/lib.rs` for a small example. `add_checkbox` and `add_button`
 were added in 1.1 and return false on an older SplinterAPI. The interface may

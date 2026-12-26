@@ -12,9 +12,9 @@ const OBJECTS: (&str, usize) = ("8b 0d ?? ?? ?? ?? 8b 0c b1 39 59 18 0f 85 ?? ??
 const NAMES: (&str, usize) = ("85 c0 74 1d 8b 0d ?? ?? ?? ?? 8b 14 b9 83 c2 0c 52 e8", 6);
 
 // Object
-const INDEX: usize = 0x04;
+pub(crate) const INDEX: usize = 0x04;
 const OUTER: usize = 0x18;
-const NAME: usize = 0x20;
+pub(crate) const NAME: usize = 0x20;
 const CLASS: usize = 0x24;
 /// A class's parent class.
 const SUPER: usize = 0x28;
@@ -42,11 +42,11 @@ pub struct Game {
 // The pointers are only followed on the game's thread.
 unsafe impl Send for Game {}
 
-unsafe fn word(at: *const u8, offset: usize) -> u32 {
+pub(crate) unsafe fn word(at: *const u8, offset: usize) -> u32 {
     at.add(offset).cast::<u32>().read_unaligned()
 }
 
-unsafe fn pointer(at: *const u8, offset: usize) -> *const u8 {
+pub(crate) unsafe fn pointer(at: *const u8, offset: usize) -> *const u8 {
     at.add(offset).cast::<*const u8>().read_unaligned()
 }
 
@@ -68,12 +68,12 @@ impl Game {
         Ok(Game { objects: array(OBJECTS)?, names: array(NAMES)? })
     }
 
-    unsafe fn objects(&self) -> &[*const u8] {
+    pub(crate) unsafe fn objects(&self) -> &[*const u8] {
         (*self.objects).items()
     }
 
     /// The number the engine knows a name by.
-    unsafe fn name_number(&self, text: &str) -> Option<u32> {
+    pub(crate) unsafe fn name_number(&self, text: &str) -> Option<u32> {
         let found = (*self.names).items().iter().position(|&name| {
             !name.is_null() && {
                 let have = name.add(NAME_TEXT);
@@ -85,8 +85,14 @@ impl Game {
     }
 
     /// Whether `object` still is the object that was at this place in the array.
-    unsafe fn alive(&self, index: u32, object: *const u8) -> bool {
+    pub(crate) unsafe fn alive(&self, index: u32, object: *const u8) -> bool {
         self.objects().get(index as usize) == Some(&object)
+    }
+
+    /// Where the property `name` of the class `owner`, of this kind, is in its
+    /// objects. None until the game has loaded the class.
+    pub(crate) unsafe fn offset(&self, owner: u32, name: u32, kind: u32) -> Option<usize> {
+        Some(word(self.property(owner, name, &[kind])?, PROPERTY_OFFSET) as usize)
     }
 
     /// The property `name` of the class `owner`.
@@ -100,7 +106,7 @@ impl Game {
         })
     }
 
-    unsafe fn is_a(&self, object: *const u8, class_name: u32) -> bool {
+    pub(crate) unsafe fn is_a(&self, object: *const u8, class_name: u32) -> bool {
         let mut class = pointer(object, CLASS);
         while !class.is_null() {
             if word(class, NAME) == class_name {
@@ -220,36 +226,46 @@ impl Players {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A stand-in for the game's memory. The tests are 32-bit like the game, so a
     /// pointer is one word.
-    struct World {
+    #[derive(Default)]
+    pub(crate) struct World {
         names: Vec<*const u8>,
         objects: Vec<*const u8>,
     }
 
-    fn address(of: &[u32]) -> u32 {
+    pub(crate) fn address(of: &[u32]) -> u32 {
         of.as_ptr() as u32
     }
 
     impl World {
-        fn name(&mut self, text: &str) -> u32 {
+        pub(crate) fn name(&mut self, text: &str) -> u32 {
             let mut bytes = vec![0u8; NAME_TEXT];
             bytes.extend(text.bytes().chain(Some(0)));
             self.names.push(bytes.leak().as_ptr());
             self.names.len() as u32 - 1
         }
 
-        fn object(&mut self, name: u32, class: u32, outer: u32) -> &'static mut [u32] {
-            let object = vec![0u32; 32].leak();
+        pub(crate) fn object(&mut self, name: u32, class: u32, outer: u32) -> &'static mut [u32] {
+            let object = vec![0u32; 256].leak();
             object[INDEX / 4] = self.objects.len() as u32;
             object[NAME / 4] = name;
             object[CLASS / 4] = class;
             object[OUTER / 4] = outer;
             self.objects.push(object.as_ptr().cast());
             object
+        }
+
+        /// A property of the class at `owner`, whose kind is the class at `kind`.
+        pub(crate) fn property(&mut self, name: u32, kind: u32, owner: u32, offset: usize) {
+            self.object(name, kind, owner)[PROPERTY_OFFSET / 4] = offset as u32;
+        }
+
+        pub(crate) fn game(self) -> Game {
+            Game { objects: array(self.objects.leak()), names: array(self.names.leak()) }
         }
     }
 
@@ -259,7 +275,7 @@ mod tests {
 
     /// One player and one guard, whose pawns already have another flag set.
     fn world() -> (Players, &'static mut [u32], &'static mut [u32]) {
-        let mut w = World { names: Vec::new(), objects: Vec::new() };
+        let mut w = World::default();
         let [controller, pawn, object_property, bool_property, player_controller, ai, b_invisible] =
             ["Controller", "Pawn", "ObjectProperty", "BoolProperty", "PlayerController", "AIController", "bInvisible"]
                 .map(|text| w.name(text));
@@ -285,7 +301,7 @@ mod tests {
             w.object(controller, class, 0)[0x40 / 4] = address(body);
             pawns.push(body);
         }
-        let game = Game { objects: array(w.objects.leak()), names: array(w.names.leak()) };
+        let game = w.game();
         let guard = pawns.pop().unwrap();
         (Players::new(game), pawns.pop().unwrap(), guard)
     }

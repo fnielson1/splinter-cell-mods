@@ -2,11 +2,14 @@
 //! checkbox SplinterAPI adds to the game's settings.
 //!
 //! Invisibility sets the engine's own `Pawn.bInvisible` on the players, which the
-//! game's AI checks before it looks for them. The security cameras and turrets do
-//! not, so SplinterAPI is asked to hide those players from them.
+//! game's AI checks before it looks for them. The security cameras, turrets and
+//! laser beams do not, so SplinterAPI is asked to hide those players from them,
+//! and the wall mines and motion sensors have their own settings changed.
 
+mod devices;
 mod game;
 
+use devices::Devices;
 use game::{Game, Players};
 use splinter_api_sdk::{load, Files};
 use std::ffi::c_void;
@@ -16,6 +19,7 @@ use std::sync::{Mutex, Once, OnceLock};
 static FILES: OnceLock<Files> = OnceLock::new();
 static INVISIBLE: AtomicBool = AtomicBool::new(false);
 static PLAYERS: Mutex<Option<Players>> = Mutex::new(None);
+static DEVICES: Mutex<Option<(Game, Devices)>> = Mutex::new(None);
 
 fn log(message: &str) {
     if let Some(files) = FILES.get() {
@@ -38,14 +42,20 @@ extern "system" fn invisibility_changed(checked: u8) {
 
 /// Runs once per frame on the game's own thread, so the objects hold still.
 extern "system" fn frame() {
-    let mut players = PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(players) = players.as_mut() else { return };
-    if let Some(count) = unsafe { players.apply(INVISIBLE.load(Relaxed)) } {
-        log(&format!("players made invisible: {count}"));
+    let on = INVISIBLE.load(Relaxed);
+    if let Some(players) = PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if let Some(count) = unsafe { players.apply(on) } {
+            log(&format!("players made invisible: {count}"));
+        }
+    }
+    if let Some((game, devices)) = DEVICES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        if let Some(count) = unsafe { devices.apply(game, on) } {
+            log(&format!("mine and motion sensor settings changed: {count}"));
+        }
     }
 }
 
-/// Whether a camera or turret is to ignore this actor.
+/// Whether a camera, turret or laser is to ignore this actor.
 extern "system" fn unseen(actor: *const c_void) -> u8 {
     let players = PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
     let hidden = players.as_ref().is_some_and(|players| players.hides(actor as usize));
@@ -71,12 +81,13 @@ pub extern "system" fn InitializeASI() {
         };
         INVISIBLE.store(files.ini_int("cheats", "Invisibility", 0) != 0, Relaxed);
         *PLAYERS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Players::new(game));
+        *DEVICES.lock().unwrap_or_else(|e| e.into_inner()) = Some((game, Devices::default()));
         if !api.on_frame(frame) {
             return log("SplinterAPI cannot call this mod every frame: see SplinterAPI.log");
         }
         // guards are fooled without this, so this failing is not fatal
         if !api.on_sight(unseen) {
-            log("cameras and turrets still see you: needs SplinterAPI 1.5.0 or newer, see SplinterAPI.log");
+            log("cameras, turrets and lasers still see you: needs SplinterAPI 1.6.0 or newer, see SplinterAPI.log");
         }
         // the ini still works without the box, so this failing is not fatal
         if !api.add_checkbox("INVISIBILITY", invisibility, invisibility_changed) {

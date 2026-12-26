@@ -62,7 +62,8 @@ pub type SendFn =
 pub type ReceiveFn = unsafe extern "system" fn(via: u32, from: *mut Endpoint);
 /// `to` is null when the call has no IPv4 destination.
 pub type ConnectFn = unsafe extern "system" fn(via: u32, to: *const Endpoint);
-/// Whether the security cameras and turrets are to ignore this actor, when not 0.
+/// Whether the security cameras, turrets and laser beams are to ignore this actor,
+/// when not 0.
 /// Runs on the game's thread.
 pub type SightFn = extern "system" fn(actor: *const std::ffi::c_void) -> u8;
 /// A slider runs from 0 to 200.
