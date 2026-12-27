@@ -27,6 +27,8 @@ fn lend<R>(control: &Control, with: impl FnOnce(&sdk::Control) -> R) -> R {
         enabled: control.enabled as u8,
         x: control.x,
         y: control.y,
+        min: control.range.map_or(0, |r| r.0),
+        max: control.range.map_or(0, |r| r.1),
     })
 }
 

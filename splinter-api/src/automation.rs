@@ -81,6 +81,9 @@ fn line(c: &Control) -> String {
     if !c.value.is_empty() {
         told += &format!(" = '{}'", c.value);
     }
+    if let Some((low, high)) = c.range {
+        told += &format!(" of {low} to {high}");
+    }
     if !c.name.is_empty() {
         told += &format!(" {}", c.name);
     }

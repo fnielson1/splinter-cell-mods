@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 5;
+pub const MINOR: u32 = 6;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -100,14 +100,15 @@ pub struct Query {
 }
 
 /// A control on a menu screen. Its texts are only valid during the call that
-/// gives it.
+/// gives it. SplinterAPI older than a field's version does not have the field.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Control {
     pub screen: Text,
     pub kind: Text,
     pub text: Text,
-    /// What a list row is set to.
+    /// What a list row or a slider is set to, or "on" or "off" for a checkbox.
+    /// Sliders and checkboxes have it from 1.6.
     pub value: Text,
     pub name: Text,
     pub focused: u8,
@@ -115,6 +116,10 @@ pub struct Control {
     /// On the menus' 640x480 page.
     pub x: u32,
     pub y: u32,
+    // added in 1.6
+    /// A slider's lowest and highest value. Both 0 for other controls.
+    pub min: i32,
+    pub max: i32,
 }
 
 #[repr(C)]

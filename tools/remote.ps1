@@ -5,7 +5,7 @@
 #   .\tools\remote.ps1 -Id 1234 'tap w 1000'        sends commands, in order
 #   .\tools\remote.ps1 -Id 1234 'shot menu.png'     saves a screenshot
 #
-# Commands: status, tree (the screen as JSON; see GameDriver.psm1), down <key>, up <key>, tap <key> [ms],
+# Commands: status, tree (the screen as JSON, sliders with value, min and max; see GameDriver.psm1), down <key>, up <key>, tap <key> [ms],
 # move <dx> <dy> [ms], wait <ms>, shot <file.png>, and to test resyncing in co-op desync total|guard|keep|stop.
 # Held keys are released when this script ends.
 # click and waitfor, which take tab-separated fields, are sent by GameDriver.psm1.
