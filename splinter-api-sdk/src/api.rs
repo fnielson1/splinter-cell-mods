@@ -165,6 +165,19 @@ impl SplinterApi {
         self.has(3) && unsafe { ((*self.0).on_sight)(callback) }
     }
 
+    /// Has both copies of a co-op game follow the host's setting: `want` says what
+    /// this player has set, and `apply` gets what to use. Off unless both players
+    /// have this. Outside co-op `apply` is not called. One mod can do this. Needs
+    /// 1.4.
+    pub fn add_shared_flag(self, want: CheckboxGetFn, apply: SharedFn) -> bool {
+        self.has(4) && unsafe { ((*self.0).add_shared_flag)(want, apply) }
+    }
+
+    /// Whether a co-op game is running. False before 1.4.
+    pub fn in_coop(self) -> bool {
+        self.has(4) && unsafe { ((*self.0).in_coop)() != 0 }
+    }
+
     /// Adds a slider to Settings > Controls.
     pub fn add_slider(self, label: &str, get: SliderGetFn, set: SliderSetFn) -> bool {
         let label: Vec<u16> = label.encode_utf16().collect();

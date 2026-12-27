@@ -146,6 +146,12 @@ pub struct Devices {
 const LOOK_EVERY: u32 = 30;
 
 impl Devices {
+    /// Times the looks by a frame number both co-op copies count alike, so that
+    /// they find new objects in the same frame. Call before `apply`.
+    pub fn follow(&mut self, frame: u32) {
+        self.wait = (LOOK_EVERY - frame % LOOK_EVERY) % LOOK_EVERY;
+    }
+
     /// Call once per frame. Gives the number of devices changed when that changes.
     /// Turning it off puts every setting back.
     ///

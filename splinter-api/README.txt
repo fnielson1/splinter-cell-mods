@@ -17,7 +17,10 @@ System\scripts\SplinterAPI.ini on both PCs:
   [coop]
   sync_fix=0
 
-For the Steam version of the game. Provides interface 1.3.
+Third, from 1.8.0 a mod can have both co-op players follow the host's setting,
+which Cheats uses for invisibility.
+
+For the Steam version of the game. Provides interface 1.4.
 
 Install it first, then the mods you want:
   1. Close the game.

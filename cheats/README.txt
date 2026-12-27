@@ -34,8 +34,11 @@ It is not silence: guards still hear you and come to look, though they cannot se
 you when they get there. A mine still goes off if it is shot. You still see
 yourself as usual.
 
-In co-op the host's box counts, and it covers both players, because the host's
-game runs the guards, cameras, mines and the rest. A box ticked by the player who joined does nothing.
+In co-op the host's box counts and covers both players. The box of the player
+who joined does nothing. It can be ticked during a mission, and it takes hold a
+moment after. Both players need Cheats 1.3.0 and SplinterAPI 1.8.0 or newer:
+with them on one PC only, invisibility stays off in co-op. An older Cheats on
+either PC can still end the session, so update both together.
 
 Does not work in Versus.
 

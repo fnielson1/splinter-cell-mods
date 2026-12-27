@@ -37,11 +37,19 @@ pub fn install() {
     }
 }
 
-unsafe fn hook() -> Result<(), String> {
-    let random = signature::locate(SHARED_RANDOM)? as *const u8;
-    for (slot, offset) in SESSION.iter().zip([2, 12]) {
-        slot.store((random.add(offset) as *const usize).read_unaligned(), Relaxed);
+/// Finds what `in_coop` reads. It must succeed before `in_coop` is called.
+pub unsafe fn find_session() -> Result<(), String> {
+    if SESSION[1].load(Relaxed) == 0 {
+        let random = signature::locate(SHARED_RANDOM)? as *const u8;
+        for (slot, offset) in SESSION.iter().zip([2, 12]) {
+            slot.store((random.add(offset) as *const usize).read_unaligned(), Relaxed);
+        }
     }
+    Ok(())
+}
+
+unsafe fn hook() -> Result<(), String> {
+    find_session()?;
     let inside = signature::locate(SKIP_TEST)? as *const u8;
     let start = inside.sub(INSIDE);
     if std::slice::from_raw_parts(start, 2) != SKIP_TEST_START {
@@ -53,8 +61,27 @@ unsafe fn hook() -> Result<(), String> {
 
 /// Whether the game is running a co-op simulation: the same test it makes itself
 /// before using the shared random numbers.
-fn in_coop() -> bool {
-    SESSION.iter().all(|global| unsafe { *(global.load(Relaxed) as *const usize) } != 0)
+pub fn in_coop() -> bool {
+    SESSION.iter().all(|global| {
+        let global = global.load(Relaxed) as *const usize;
+        !global.is_null() && unsafe { *global } != 0
+    })
+}
+
+/// The numbers of the frame the co-op game is about to run and of the one it is
+/// about to send, both counted from the start of a mission. Zeros outside co-op.
+pub fn frames() -> (u32, u32) {
+    if !in_coop() {
+        return (0, 0);
+    }
+    unsafe {
+        let session = *(SESSION[1].load(Relaxed) as *const *const u32);
+        (*session.add(0x5C / 4), *session.add(0x60 / 4))
+    }
+}
+
+pub extern "system" fn coop_running() -> u8 {
+    in_coop() as u8
 }
 
 unsafe extern "thiscall" fn may_skip(character: *mut c_void) -> u32 {
