@@ -29,6 +29,7 @@ enum Command {
     Move(i32, i32, u64),
     Wait(u64),
     Shot(String),
+    Desync(String),
 }
 
 fn key(name: &str) -> Option<Key> {
@@ -90,6 +91,7 @@ fn parse(line: &str) -> Result<Command, String> {
         ("move", [x, y]) => Command::Move(distance(x)?, distance(y)?, 0),
         ("move", [x, y, ms]) => Command::Move(distance(x)?, distance(y)?, time(ms)?),
         ("wait", [ms]) => Command::Wait(time(ms)?),
+        ("desync", [what]) => Command::Desync((*what).into()),
         _ => return Err(format!("unknown command '{line}'")),
     })
 }
@@ -240,6 +242,7 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
             }
         }
         Command::Wait(ms) => pause(ms, file)?,
+        Command::Desync(what) => crate::resync::desync(&what)?,
         Command::Shot(path) => draw::screenshot(path.into())?,
     }
     Ok(String::new())

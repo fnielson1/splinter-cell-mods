@@ -6,11 +6,12 @@
 //! hooked. Menu features are hooked at once, because the game reads its menus
 //! early; network, file and keyboard hooks wait until the game creates Direct3D.
 //!
-//! Its own features that hook anything are the co-op fix (`coop`) and remote
-//! control, each unless turned off.
+//! Its own features that hook anything are the co-op fix (`coop`), co-op
+//! resyncing (`resync`) and remote control, each unless turned off.
 
 mod coop;
 mod draw;
+mod frame;
 mod hooks;
 mod input;
 mod keyboard;
@@ -20,8 +21,10 @@ mod mouse;
 mod net;
 mod page;
 mod remote;
+mod resync;
 mod shared;
 mod sight;
+mod world;
 
 use splinter_api_sdk::*;
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
@@ -129,6 +132,9 @@ pub extern "system" fn InitializeASI() {
     if let Some(files) = FILES.get().filter(|_| !is_versus()) {
         if files.ini_int("coop", "sync_fix", 1) != 0 {
             coop::install();
+        }
+        if files.ini_int("coop", "resync", 1) != 0 {
+            resync::start();
         }
         remote::start(files.ini_int("remote", "enabled", 1) != 0);
     }

@@ -6,7 +6,8 @@
 #   .\tools\remote.ps1 -Id 1234 'shot menu.png'     saves a screenshot
 #
 # Commands: status, down <key>, up <key>, tap <key> [ms], move <dx> <dy> [ms],
-# wait <ms>, shot <file.png>. Held keys are released when this script ends.
+# wait <ms>, shot <file.png>, and to test resyncing in co-op
+# desync total|guard|keep|stop. Held keys are released when this script ends.
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Position = 0)][int]$Id,

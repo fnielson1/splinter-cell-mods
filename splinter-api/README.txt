@@ -20,6 +20,19 @@ System\scripts\SplinterAPI.ini on both PCs:
 Third, from 1.8.0 a mod can have both co-op players follow the host's setting,
 which Cheats uses for invisibility.
 
+Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
+tries to bring them back together instead of ending the session. Both copies take
+the host's random numbers and the host's position, facing and health of the
+players and guards. It takes about 3 seconds, with a notice on screen, and
+characters may step back a little. Nothing else is copied (alerts and what guards
+are doing, doors, objects, inventory), so it does not always work: a guard that
+is out of place on one PC can still end the session. After 3 tries in a minute
+the game disconnects as before. Both players need SplinterAPI 1.9.0 or newer. To
+turn it off, add to System\scripts\SplinterAPI.ini on either PC:
+  [coop]
+  resync=0
+Tested with two copies on one PC, not yet between two PCs.
+
 For the Steam version of the game. Provides interface 1.4.
 
 Install it first, then the mods you want:

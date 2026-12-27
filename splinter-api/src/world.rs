@@ -1,0 +1,348 @@
+//! The characters of the game in progress, taken and put back for a resync.
+//!
+//! Every object is in one global array and has a name, a class and an owner, and
+//! where a script variable sits is itself recorded in an object. Characters are
+//! moved with the engine's own functions, so that it keeps track of where they are.
+
+use crate::coop;
+use splinter_api_sdk::signature;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+/// Code that reads the global array of objects, and where in it the address is.
+const OBJECTS: (&str, usize) = ("8b 0d ?? ?? ?? ?? 8b 0c b1 39 59 18 0f 85 ?? ?? ?? ?? 39 59 34 0f", 2);
+/// The same for the global array of names.
+const NAMES: (&str, usize) = ("85 c0 74 1d 8b 0d ?? ?? ?? ?? 8b 14 b9 83 c2 0c 52 e8", 6);
+/// The engine's functions that put an actor somewhere and turn it.
+const SET_LOCATION: &str = "53 56 8b 74 24 10 57 6a 00 56 8b 74 24 18 8b 1e 6a 00 83 ec 0c 8b fc 8b c1 8b 48 7c";
+const SET_ROTATION: &str = "83 ec 34 53 56 57 8b c1 33 d2 52 52 52 52 89 54 24 1c";
+/// Seeds the random numbers, which are at `GENERATOR` in the co-op session.
+const SEED: &str = "8b 44 24 04 89 01 c7 81 c0 09 00 00 01 00 00 00 ba 70 02 00 00";
+const GENERATOR: usize = 0xB8;
+/// Code that adds to the game's running sum of how actors have turned, and where
+/// in it the sum's address is. The sum goes into the check with every frame.
+const TURNS: (&str, usize) = ("74 1a 8d 44 24 14 50 b9 ?? ?? ?? ?? e8 ?? ?? ?? ?? 5e 8d 4c 24 0c 5f e9", 8);
+
+// Object
+const OUTER: usize = 0x18;
+const NAME: usize = 0x20;
+const CLASS: usize = 0x24;
+const SUPER: usize = 0x28;
+/// The level an actor is in.
+const LEVEL: usize = 0x7C;
+const PROPERTY_OFFSET: usize = 0x44;
+const BOOL_MASK: usize = 0x54;
+const NAME_TEXT: usize = 0x0C;
+
+/// The words of a copy before its characters: how many in all, and the seed.
+pub const HEADER: usize = 2;
+/// The words for each character: name, three of place, turn, roll and health.
+pub const EACH: usize = 6;
+/// The longest copy taken.
+pub const MOST: usize = HEADER + 96 * EACH;
+
+#[repr(C)]
+struct Array {
+    data: *const *const u8,
+    len: u32,
+}
+
+/// Where the variables are.
+#[derive(Clone, Copy)]
+struct Layout {
+    pawn_class: u32,
+    player_class: u32,
+    pawn: usize,
+    location: usize,
+    rotation: usize,
+    health: usize,
+    deleted: (usize, u32),
+}
+
+#[derive(Clone, Copy)]
+struct Character {
+    object: *mut u8,
+    name: u32,
+    player: bool,
+}
+
+type MoveFn = unsafe extern "thiscall" fn(*mut u8, *const [f32; 3], u32) -> u32;
+type TurnFn = unsafe extern "thiscall" fn(*mut u8, *const [i32; 3]) -> u32;
+type SeedFn = unsafe extern "thiscall" fn(*mut c_void, u32);
+
+pub struct World {
+    objects: *const Array,
+    names: *const Array,
+    set_location: MoveFn,
+    set_rotation: TurnFn,
+    seed: SeedFn,
+    turns: *mut u32,
+    layout: Option<Layout>,
+}
+
+// The pointers are only followed on the game's thread.
+unsafe impl Send for World {}
+
+/// A seed to send. Only the host's is used, so it need not match anything.
+pub fn seed() -> u32 {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let time = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() };
+    time.wrapping_mul(0x9E37_79B9).wrapping_add(COUNT.fetch_add(1, Relaxed))
+}
+
+/// What is copied of one character.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Record {
+    /// Its name, hashed.
+    name: u32,
+    place: [f32; 3],
+    /// Pitch, yaw and roll, of which 65536 make a turn.
+    turn: [i32; 3],
+    health: i32,
+}
+
+impl Record {
+    fn words(&self) -> [u32; EACH] {
+        let [x, y, z] = self.place.map(f32::to_bits);
+        let [pitch, yaw, roll] = self.turn.map(|v| v as u16 as u32);
+        let health = self.health.clamp(i16::MIN.into(), i16::MAX.into()) as u16 as u32;
+        [self.name, x, y, z, pitch | yaw << 16, roll | health << 16]
+    }
+
+    fn read(words: &[u32]) -> Record {
+        Record {
+            name: words[0],
+            place: [words[1], words[2], words[3]].map(f32::from_bits),
+            turn: [words[4] as u16, (words[4] >> 16) as u16, words[5] as u16].map(i32::from),
+            health: (words[5] >> 16) as u16 as i16 as i32,
+        }
+    }
+}
+
+/// A copy to send: how many words, the seed, and the characters.
+pub fn copy_of(seed: u32, records: &[Record]) -> Vec<u32> {
+    let mut words = vec![0, seed];
+    words.extend(records.iter().take((MOST - HEADER) / EACH).flat_map(Record::words));
+    words[0] = words.len() as u32;
+    words
+}
+
+fn records(words: &[u32]) -> impl Iterator<Item = &[u32]> {
+    words.get(HEADER..).unwrap_or_default().chunks_exact(EACH)
+}
+
+/// How many characters a copy holds.
+pub fn characters(words: &[u32]) -> usize {
+    records(words).count()
+}
+
+/// How many of the host's characters `own` has otherwise, or not at all.
+pub fn differing(own: &[u32], host: &[u32]) -> usize {
+    records(host).filter(|theirs| !records(own).any(|mine| mine == *theirs)).count()
+}
+
+unsafe fn word(at: *const u8, offset: usize) -> u32 {
+    at.add(offset).cast::<u32>().read_unaligned()
+}
+
+unsafe fn pointer(at: *const u8, offset: usize) -> *const u8 {
+    at.add(offset).cast::<*const u8>().read_unaligned()
+}
+
+/// The same number for the same name on both copies.
+fn hash(name: &[u8]) -> u32 {
+    name.iter().fold(0x811C_9DC5, |h, &b| (h ^ b.to_ascii_lowercase() as u32).wrapping_mul(0x0100_0193))
+}
+
+impl World {
+    pub fn find() -> Result<World, String> {
+        let array = |(pattern, at): (&str, usize)| -> Result<*const Array, String> {
+            let code = signature::locate(pattern)? as *const u8;
+            Ok(unsafe { pointer(code, at) }.cast())
+        };
+        let turns = signature::locate(TURNS.0)? as *const u8;
+        Ok(World {
+            turns: unsafe { pointer(turns, TURNS.1) }.cast_mut().cast(),
+            objects: array(OBJECTS)?,
+            names: array(NAMES)?,
+            set_location: unsafe { std::mem::transmute::<*mut c_void, MoveFn>(signature::locate(SET_LOCATION)?) },
+            set_rotation: unsafe { std::mem::transmute::<*mut c_void, TurnFn>(signature::locate(SET_ROTATION)?) },
+            seed: unsafe { std::mem::transmute::<*mut c_void, SeedFn>(signature::locate(SEED)?) },
+            layout: None,
+        })
+    }
+
+    unsafe fn items(array: *const Array) -> &'static [*const u8] {
+        let array = &*array;
+        if array.data.is_null() {
+            return &[];
+        }
+        std::slice::from_raw_parts(array.data, array.len as usize)
+    }
+
+    /// The text of the name numbered `number`.
+    unsafe fn text(&self, number: u32) -> &[u8] {
+        let Some(&name) = Self::items(self.names).get(number as usize).filter(|n| !n.is_null()) else { return &[] };
+        let start = name.add(NAME_TEXT);
+        let len = (0..64).find(|&i| *start.add(i) == 0).unwrap_or(64);
+        std::slice::from_raw_parts(start, len)
+    }
+
+    unsafe fn layout(&self) -> Option<Layout> {
+        let number = |text: &str| {
+            Self::items(self.names).iter().enumerate().find_map(|(i, &name)| {
+                let matches = !name.is_null()
+                    && text.bytes().chain(Some(0)).enumerate().all(|(j, want)| *name.add(NAME_TEXT + j) == want);
+                matches.then_some(i as u32)
+            })
+        };
+        let property = |owner: &str, name: &str, kind: &str| {
+            let (owner, name, kind) = (number(owner)?, number(name)?, number(kind)?);
+            Self::items(self.objects).iter().copied().find(|&object| {
+                if object.is_null() || word(object, NAME) != name {
+                    return false;
+                }
+                let (outer, class) = (pointer(object, OUTER), pointer(object, CLASS));
+                !outer.is_null() && word(outer, NAME) == owner && !class.is_null() && word(class, NAME) == kind
+            })
+        };
+        let offset = |owner, name, kind| property(owner, name, kind).map(|p| word(p, PROPERTY_OFFSET) as usize);
+        let deleted = property("Actor", "bDeleteMe", "BoolProperty")?;
+        Some(Layout {
+            pawn_class: number("Pawn")?,
+            player_class: number("PlayerController")?,
+            pawn: offset("Controller", "Pawn", "ObjectProperty")?,
+            location: offset("Actor", "Location", "StructProperty")?,
+            rotation: offset("Actor", "Rotation", "StructProperty")?,
+            health: offset("Pawn", "Health", "IntProperty")?,
+            deleted: (word(deleted, PROPERTY_OFFSET) as usize, word(deleted, BOOL_MASK)),
+        })
+    }
+
+    unsafe fn is_a(object: *const u8, class_name: u32) -> bool {
+        let mut class = pointer(object, CLASS);
+        while !class.is_null() {
+            if word(class, NAME) == class_name {
+                return true;
+            }
+            class = pointer(class, SUPER);
+        }
+        false
+    }
+
+    /// The characters of the level the players are in, in name order.
+    unsafe fn list(&mut self) -> Vec<Character> {
+        if self.layout.is_none() {
+            self.layout = self.layout();
+        }
+        let Some(layout) = self.layout else { return Vec::new() };
+        let objects = Self::items(self.objects);
+        let live = |object: *const u8| !object.is_null() && word(object, layout.deleted.0) & layout.deleted.1 == 0;
+        let players: Vec<*const u8> = objects
+            .iter()
+            .filter(|&&o| !o.is_null() && Self::is_a(o, layout.player_class) && live(o))
+            .map(|&controller| pointer(controller, layout.pawn))
+            .filter(|p| !p.is_null())
+            .collect();
+        let Some(level) = players.first().map(|&p| word(p, LEVEL)) else { return Vec::new() };
+        let mut found: Vec<Character> = objects
+            .iter()
+            .filter(|&&o| !o.is_null() && Self::is_a(o, layout.pawn_class) && live(o) && word(o, LEVEL) == level)
+            .map(|&object| Character {
+                object: object.cast_mut(),
+                name: hash(self.text(word(object, NAME))),
+                player: players.contains(&object),
+            })
+            .collect();
+        found.sort_by_key(|c| c.name);
+        found
+    }
+
+    /// A copy of the characters, to send.
+    pub unsafe fn capture(&mut self, seed: u32) -> Vec<u32> {
+        let characters = self.list();
+        let Some(layout) = self.layout else { return copy_of(seed, &[]) };
+        let records: Vec<Record> = characters
+            .iter()
+            .map(|c| Record {
+                name: c.name,
+                place: c.object.add(layout.location).cast::<[f32; 3]>().read_unaligned(),
+                turn: c.object.add(layout.rotation).cast::<[i32; 3]>().read_unaligned(),
+                health: c.object.add(layout.health).cast::<i32>().read_unaligned(),
+            })
+            .collect();
+        copy_of(seed, &records)
+    }
+
+    /// Puts every character where `words` has it, reseeds and starts the sum of
+    /// turns again. Both copies must do
+    /// this in the same frame, and do the same things, whether or not their
+    /// character already is there. Returns what was done.
+    pub unsafe fn apply(&mut self, words: &[u32]) -> String {
+        let characters = self.list();
+        let Some(layout) = self.layout else { return "nothing".into() };
+        let session = coop::session();
+        if !session.is_null() {
+            (self.seed)(session.cast::<u8>().add(GENERATOR).cast(), words[1]);
+        }
+        // copies that have differed have summed different turns
+        self.turns.write_unaligned(0);
+        let (mut done, mut missing) = (0, 0);
+        for record in records(words).map(Record::read) {
+            let Some(c) = characters.iter().find(|c| c.name == record.name) else {
+                missing += 1;
+                continue;
+            };
+            (self.set_location)(c.object, &record.place, 1);
+            (self.set_rotation)(c.object, &record.turn);
+            c.object.add(layout.health).cast::<i32>().write_unaligned(record.health);
+            done += 1;
+        }
+        format!("{done} characters, {missing} not here")
+    }
+
+    /// Moves a guard a little on this copy only, to test with.
+    pub unsafe fn move_a_guard(&mut self) -> String {
+        let characters = self.list();
+        let Some(layout) = self.layout else { return "no characters".into() };
+        let Some(guard) = characters.iter().find(|c| !c.player) else { return "no guard".into() };
+        let mut place = guard.object.add(layout.location).cast::<[f32; 3]>().read_unaligned();
+        place[0] += 100.0;
+        (self.set_location)(guard.object, &place, 1);
+        format!("moved guard {:08x} to {place:?}", guard.name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_hash_alike_whatever_their_case() {
+        assert_eq!(hash(b"EPanamianSoldier22"), hash(b"epanamiansoldier22"));
+        assert_ne!(hash(b"EPanamianSoldier22"), hash(b"EPanamianSoldier23"));
+    }
+
+    fn record(name: u32, x: f32) -> Record {
+        Record { name, place: [x, -2.5, 3.0], turn: [65535, 16384, 0], health: -5 }
+    }
+
+    #[test]
+    fn a_copy_is_read_as_it_was_written() {
+        let taken = [record(1, 10.0), record(2, -0.0)];
+        let words = copy_of(7, &taken);
+        assert_eq!((words[0] as usize, words[1], characters(&words)), (words.len(), 7, 2));
+        assert_eq!(records(&words).map(Record::read).collect::<Vec<_>>(), taken);
+        assert_eq!(copy_of(7, &[]), [2, 7]);
+        assert_eq!(characters(&copy_of(7, &[])), 0);
+    }
+
+    #[test]
+    fn characters_that_differ_or_are_missing_are_counted() {
+        let host = copy_of(1, &[record(1, 0.0), record(2, 0.0), record(3, 0.0)]);
+        let own = copy_of(2, &[record(1, 0.0), record(2, 100.0), record(4, 0.0)]);
+        assert_eq!(differing(&own, &host), 2);
+        assert_eq!(differing(&host, &host), 0);
+        assert_eq!(differing(&copy_of(1, &[]), &host), 3);
+    }
+}
