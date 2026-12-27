@@ -1,0 +1,438 @@
+//! Which menu screens the game has open and what is on them, so that a script
+//! driving it with remote control can wait for a control and click it instead of
+//! guessing how long things take.
+
+use crate::{hooks, lock, log, menu, page};
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+use splinter_api_sdk::signature;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Mutex;
+
+/// Puts a screen on top of a window's stack of screens.
+const OPEN_SCREEN: &str = "83 ec 08 53 56 8b f1 8b 4e 04 85 c9 57 75 04 33 ff eb 20 8b 7e 08 2b f9 c1 ff 03";
+
+/// Where a window keeps the start and end of its stack, and the size of one entry,
+/// which begins with the screen.
+const STACK: (usize, usize, usize) = (0x04, 0x08, 8);
+/// A screen's number: the CRC-32 of its name.
+const ID: usize = 0x14;
+/// Stacks deeper than this are not stacks.
+const DEEPEST: usize = 16;
+
+/// The screens the game's program names.
+const NAMES: &[&str] = &[
+    "P_Briefing", "P_CDKeyEntry", "P_ChatIngame", "P_Computer", "P_ContextMenu", "P_Controls_Popup_Joy_Selection",
+    "P_Controls_Popup_Selection", "P_Controls_joystick", "P_Controls_keyboard", "P_CreateAccount", "P_CreateProfile",
+    "P_Datas", "P_Difficulty", "P_DisplayAdvanced", "P_DisplaySettings", "P_EEV", "P_Email", "P_EnterServerPassword",
+    "P_Equipment", "P_Extras", "P_FriendsManagement", "P_GameOverOnline", "P_Goals", "P_Goals_details", "P_Image",
+    "P_KeyPad", "P_LoadOut", "P_LoadOut_Infos", "P_LoadOut_Selection", "P_LoadingScreen", "P_LobbyLan",
+    "P_LobbyOnline", "P_Login", "P_ManageAccount", "P_ManageGame", "P_Map", "P_MenuCoop", "P_MenuGameOver",
+    "P_MenuGameType", "P_MenuLoadGame", "P_MenuLoadLevel", "P_MenuLobbyList", "P_MenuOnline", "P_MenuRoomCreateLan",
+    "P_MenuRoomListLan", "P_MenuSaveGame", "P_MenuSolo", "P_MissionStatistics", "P_Movies", "P_MsgBox",
+    "P_MsgBox_Training", "P_MusicsBio", "P_MusicsList", "P_Notes", "P_ObjectiveReview", "P_OfflineOnline",
+    "P_OnlineCreate", "P_OnlineESRB", "P_OnlineQuickMatchFilter", "P_OnlineTermsOfUse", "P_Opsat", "P_OptionPopup",
+    "P_OverallAchievement", "P_Panel", "P_Pause", "P_PauseOnline", "P_PrivateMessage", "P_Profiles", "P_Progress",
+    "P_QuickInventory_pc", "P_RoomOnline", "P_SavingScreen", "P_ShaderAdvanced", "P_Sniper", "P_Sound",
+    "P_SoundSettings", "P_TrainingVideo", "P_TrainingVideoMain", "P_WorkInProgress",
+];
+
+type OpenFn = unsafe extern "thiscall" fn(usize, usize, usize, usize) -> u32;
+
+static OPEN: AtomicUsize = AtomicUsize::new(0);
+/// The windows that have opened a screen.
+static WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// Starts noting the windows. Screens opened before this are not seen.
+pub fn hook() {
+    let hooked = signature::locate(OPEN_SCREEN).is_ok_and(|target: *mut c_void| unsafe {
+        hooks::create_at(target, open_screen as *const (), &OPEN) && hooks::enable()
+    });
+    if !hooked {
+        log("remote control: the menu screens cannot be told apart in this version of the game");
+    }
+}
+
+unsafe extern "thiscall" fn open_screen(window: usize, screen: usize, a: usize, b: usize) -> u32 {
+    let game: OpenFn = std::mem::transmute(OPEN.load(Relaxed));
+    let result = game(window, screen, a, b);
+    let mut windows = lock(&WINDOWS);
+    if !windows.contains(&window) {
+        windows.push(window);
+    }
+    result
+}
+
+fn name(id: u32) -> Option<&'static str> {
+    NAMES.iter().copied().find(|name| page::crc32(name) == id)
+}
+
+/// The screens in a window's stack and where they are, the top one last. `read`
+/// gives None for an address that cannot be read, as a window the game has thrown
+/// away has.
+fn pages(window: usize, read: Read) -> Vec<(&'static str, usize)> {
+    let (begin, end, entry) = STACK;
+    let (Some(begin), Some(end)) = (read(window + begin), read(window + end)) else { return Vec::new() };
+    let count = (end.wrapping_sub(begin) as usize) / entry;
+    if begin == 0 || count > DEEPEST {
+        return Vec::new();
+    }
+    let page = |i: usize| {
+        let page = read(begin as usize + i * entry)? as usize;
+        Some((name(read(page + ID)?)?, page))
+    };
+    (0..count).filter_map(page).collect()
+}
+
+/// The open screens, the top one of each window last, or "none".
+pub fn open() -> String {
+    let windows = lock(&WINDOWS).clone();
+    let read = |at: usize| unsafe { menu::probe(at) };
+    let names: Vec<&str> = windows.iter().flat_map(|&window| pages(window, &read)).map(|(name, _)| name).collect();
+    if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(",")
+    }
+}
+
+// A screen keeps its controls in a list of entries, each holding a name's
+// number and the widget drawn for it.
+const ENTRIES: (usize, usize) = (0x08, 0x0C);
+const ENTRY_ID: usize = 0x04;
+const ENTRY_WIDGET: usize = 0x08;
+/// The keyframes of one that slides in, and, in a list's, whether it is shown: the
+/// rows of a closed drop-down are not.
+const ENTRY_TRACK: usize = 0x0C;
+const ENTRY_SHOWN: usize = 0x18;
+const KEYFRAMES: (usize, usize) = (0x04, 0x08);
+/// In a control that can take the focus: whether it has it and can be used.
+const ENTRY_FLAGS: usize = 0x4C;
+const FOCUSED: u32 = 8;
+const USABLE: u32 = 2;
+/// Where a button or label keeps its text, and a list its rows.
+const BUTTON_TEXT: usize = 0x28;
+const LABEL_TEXT: usize = 0x38;
+const ROWS: (usize, usize, usize) = (0x6C, 0x70, 0x3C);
+const SELECTED_ROW: usize = 0xA8;
+/// A row of two columns keeps them apart from the row: its label and its value.
+const CELLS: usize = 0x24;
+const CELL_VALUE: usize = 0x20;
+/// Left and top, two bytes each. A label's are left, right, top and bottom.
+const BUTTON_PLACE: usize = 0x10;
+const PLACE: usize = 0x14;
+const ROW_HEIGHT: u32 = 19;
+/// Where a window keeps the menu cursor, left and top.
+const CURSOR: usize = 0x16;
+/// The main list of most menus, whose name is not in the game's program.
+const MAIN_LIST: u32 = 0xB021_303F;
+
+type Read<'a> = &'a dyn Fn(usize) -> Option<u32>;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Type {
+    Button,
+    Label,
+    List,
+    Checkbox,
+    Slider,
+}
+
+/// The type a control's name says it is.
+fn type_of(id: u32, name: &str) -> Option<Type> {
+    if id == MAIN_LIST {
+        return Some(Type::List);
+    }
+    if name == "B_InvertMouse" {
+        return Some(Type::Checkbox);
+    }
+    match name.split_once('_')?.0 {
+        "B" => Some(Type::Button),
+        "L" => Some(Type::Label),
+        "S" => Some(Type::Slider),
+        _ => None,
+    }
+}
+
+#[derive(Debug)]
+struct Control {
+    screen: &'static str,
+    kind: &'static str,
+    text: String,
+    /// What a list row is set to.
+    value: String,
+    name: String,
+    focused: bool,
+    enabled: bool,
+    x: u32,
+    y: u32,
+}
+
+/// A string object of the game's: its characters, or their address, at +4, how
+/// many at +0x14 and room for how many at +0x18.
+fn string(at: usize, read: Read) -> String {
+    let text = || {
+        let (length, room) = (read(at + 0x14)? as usize, read(at + 0x18)? as usize);
+        if length == 0 || length > room || length > 200 {
+            return None;
+        }
+        let from = if room >= 8 { read(at + 4)? as usize } else { at + 4 };
+        let units: Option<Vec<u16>> = (0..length).map(|i| read(from + i * 2).map(|w| w as u16)).collect();
+        Some(String::from_utf16_lossy(&units?))
+    };
+    text().unwrap_or_default()
+}
+
+/// Where a widget that slides in comes to rest: the point of its last keyframe.
+fn rest(entry: usize, read: Read) -> Option<(u32, u32)> {
+    let track = read(entry + ENTRY_TRACK).filter(|&track| track != 0)? as usize;
+    let (begin, end) = (read(track + KEYFRAMES.0)? as usize, read(track + KEYFRAMES.1)? as usize);
+    let count = end.checked_sub(begin)? / 4;
+    if !(1..=8).contains(&count) {
+        return None;
+    }
+    let frame = read(begin + (count - 1) * 4)? as usize;
+    let point = read(read(frame + 4)? as usize + 8)?;
+    Some((point & 0xFFFF, point >> 16))
+}
+
+/// The widget's table of methods tells its type. `types` holds those seen on
+/// controls whose names say what they are.
+fn controls(
+    page: usize,
+    screen: &'static str,
+    names: &HashMap<u32, String>,
+    types: &mut HashMap<u32, Type>,
+    read: Read,
+) -> Vec<Control> {
+    let (Some(first), Some(last)) = (read(page + ENTRIES.0), read(page + ENTRIES.1)) else { return Vec::new() };
+    let count = (last.wrapping_sub(first) as usize / 4).min(300);
+    let entries: Vec<(usize, u32, usize, u32)> = (0..count)
+        .filter_map(|i| {
+            let entry = read(first as usize + i * 4)? as usize;
+            let widget = read(entry + ENTRY_WIDGET)? as usize;
+            Some((entry, read(entry + ENTRY_ID)?, widget, read(widget)?))
+        })
+        .collect();
+    for &(_, id, _, class) in &entries {
+        if let Some(kind) = type_of(id, names.get(&id).map_or("", String::as_str)) {
+            types.insert(class, kind);
+        }
+    }
+    let mut out = Vec::new();
+    for (entry, id, widget, class) in entries {
+        let Some(&kind) = types.get(&class) else { continue };
+        let name = names.get(&id).cloned().unwrap_or_default();
+        let place = |at: usize| read(widget + at).map_or((0, 0), |v| (v & 0xFFFF, v >> 16));
+        let flags = read(entry + ENTRY_FLAGS).unwrap_or(0);
+        let (focused, enabled) =
+            if kind == Type::Label { (false, true) } else { (flags & FOCUSED != 0, flags & USABLE != 0) };
+        let add = |out: &mut Vec<Control>, kind, text, focused, (x, y)| {
+            out.push(Control { screen, kind, text, value: String::new(), name: name.clone(), focused, enabled, x, y });
+        };
+        match kind {
+            Type::Button => add(&mut out, "button", string(widget + BUTTON_TEXT, read), focused, place(BUTTON_PLACE)),
+            Type::Label => {
+                let at = (place(PLACE).0, place(PLACE + 4).0);
+                add(&mut out, "label", string(widget + LABEL_TEXT, read), false, at);
+            }
+            Type::Checkbox | Type::Slider => {
+                let at = rest(entry, read).unwrap_or_else(|| place(PLACE));
+                let kind = if kind == Type::Slider { "slider" } else { "checkbox" };
+                add(&mut out, kind, String::new(), focused, at);
+            }
+            Type::List if read(entry + ENTRY_SHOWN) == Some(0) => {}
+            Type::List => {
+                let (x, y) = place(PLACE);
+                let (begin, end, size) = ROWS;
+                let (Some(begin), Some(end)) = (read(widget + begin), read(widget + end)) else { continue };
+                let selected = read(widget + SELECTED_ROW).map_or(0xFFFF, |v| v & 0xFFFF);
+                for row in 0..(end.wrapping_sub(begin) as usize / size).min(64) {
+                    let at = begin as usize + row * size;
+                    let mut text = string(at, read);
+                    let mut value = String::new();
+                    if text.is_empty() {
+                        if let Some(cells) = read(at + CELLS) {
+                            text = string(cells as usize, read);
+                            value = string(cells as usize + CELL_VALUE, read);
+                        }
+                    }
+                    let row = row as u32;
+                    add(&mut out, "item", text, focused && row == selected, (x, y + row * ROW_HEIGHT));
+                    if let Some(item) = out.last_mut() {
+                        item.value = value;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c < ' ' => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The names the game's program spells out, by their numbers.
+fn program_names() -> &'static HashMap<u32, String> {
+    static NAMED: OnceLock<HashMap<u32, String>> = OnceLock::new();
+    NAMED.get_or_init(|| {
+        let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as usize;
+        let read = |at: usize| unsafe { menu::probe(at) };
+        // the size of the loaded program is in its header
+        let size = read(base + 0x3C).and_then(|h| read(base + h as usize + 0x50)).unwrap_or(0) as usize;
+        let bytes: Vec<u8> = (0..size / 4).flat_map(|i| read(base + i * 4).unwrap_or(0).to_le_bytes()).collect();
+        names_in(&bytes)
+    })
+}
+
+/// Every string such as "B_Join" or "L_Title".
+fn names_in(bytes: &[u8]) -> HashMap<u32, String> {
+    bytes
+        .split(|&b| b == 0)
+        .filter(|s| (3..=40).contains(&s.len()) && s[0].is_ascii_uppercase() && s.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_'))
+        .filter(|s| s[1] == b'_' || (s[1].is_ascii_uppercase() && s[2] == b'_'))
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .map(|name| (page::crc32(&name), name))
+        .collect()
+}
+
+/// The screens, the co-op frame and the controls of the screen on top of each
+/// window, as one line of JSON.
+pub fn tree(coop_frame: u32) -> String {
+    static TYPES: Mutex<Option<HashMap<u32, Type>>> = Mutex::new(None);
+    let read = |at: usize| unsafe { menu::probe(at) };
+    let windows = lock(&WINDOWS).clone();
+    let mut types = lock(&TYPES);
+    let types = types.get_or_insert_with(HashMap::new);
+    let mut screens = Vec::new();
+    let mut found = Vec::new();
+    let mut seen = HashSet::new();
+    for window in windows {
+        let open = pages(window, &read);
+        screens.extend(open.iter().map(|&(name, _)| quoted(name)));
+        if let Some(&(name, page)) = open.last() {
+            if seen.insert(page) {
+                found.extend(controls(page, name, program_names(), types, &read));
+            }
+        }
+    }
+    let controls: Vec<String> = found
+        .iter()
+        .map(|c| {
+            format!(
+                r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"x":{},"y":{}}}"#,
+                quoted(c.screen), c.kind, quoted(&c.text), quoted(&c.value), quoted(&c.name), c.focused, c.enabled, c.x, c.y
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"screens":[{}],"coopFrame":{coop_frame},"controls":[{}]}}"#,
+        screens.join(","),
+        controls.join(",")
+    )
+}
+
+/// Where the menu cursor is, for the window that opened a screen last.
+pub fn cursor() -> (u32, u32) {
+    lock(&WINDOWS)
+        .last()
+        .and_then(|&window| unsafe { menu::probe(window + CURSOR) })
+        .map_or((0, 0), |v| (v & 0xFFFF, v >> 16))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn a_stack_is_read_from_the_bottom_up() {
+        let memory = HashMap::from([
+            (0x104, 0x200),
+            (0x108, 0x210),
+            (0x200, 0x300),
+            (0x208, 0x400),
+            (0x314, page::crc32("P_MenuSolo")),
+            (0x414, page::crc32("P_MsgBox")),
+        ]);
+        let found = pages(0x100, &|at| memory.get(&at).copied());
+        assert_eq!(found, [("P_MenuSolo", 0x300), ("P_MsgBox", 0x400)]);
+    }
+
+    #[test]
+    fn a_window_that_is_gone_has_no_screens() {
+        assert!(pages(0x100, &|_| None).is_empty());
+        assert!(pages(0x100, &|_| Some(0xFFFF_0000)).is_empty());
+    }
+
+    /// A string object at `at` holding `text` elsewhere.
+    fn put(memory: &mut HashMap<usize, u32>, at: usize, buffer: usize, text: &str) {
+        memory.insert(at + 4, buffer as u32);
+        memory.insert(at + 0x14, text.len() as u32);
+        memory.insert(at + 0x18, 15);
+        for (i, unit) in text.encode_utf16().enumerate() {
+            memory.insert(buffer + i * 2, u32::from(unit));
+        }
+    }
+
+    #[test]
+    fn controls_are_read_with_their_types_texts_and_focus() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x208), (0x200, 0x1000), (0x204, 0x2000)]);
+        // a list with two rows, the second selected, and a button
+        m.extend([(0x1004, MAIN_LIST), (0x1008, 0x3000), (0x1018, 1), (0x104C, 0xB), (0x3000, 0xAA)]);
+        m.extend([(0x3014, 0x00E1_0123), (0x306C, 0x5000), (0x3070, 0x5078), (0x30A8, 1)]);
+        m.extend([(0x2004, page::crc32("B_Join")), (0x2008, 0x4000), (0x204C, 0), (0x4000, 0xBB), (0x4010, 0x00F0_003C)]);
+        put(&mut m, 0x5000, 0x6000, "SOLO");
+        put(&mut m, 0x503C, 0x6100, "COOP");
+        put(&mut m, 0x4028, 0x6200, "JOIN");
+        let names = names_in(b"junk\0B_Join\0L_Title\0");
+        let found = controls(0x100, "P_MenuCoop", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let told: Vec<_> = found.iter().map(|c| (c.kind, c.text.as_str(), c.focused, c.enabled, c.x, c.y)).collect();
+        assert_eq!(
+            told,
+            [("item", "SOLO", false, true, 291, 225), ("item", "COOP", true, true, 291, 244), ("button", "JOIN", false, false, 60, 240)]
+        );
+    }
+
+    #[test]
+    fn a_closed_drop_down_has_no_rows_and_a_slider_is_where_it_slides_to() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x208), (0x200, 0x1000), (0x204, 0x2000)]);
+        m.extend([(0x1004, MAIN_LIST), (0x1008, 0x3000), (0x1018, 0), (0x3000, 0xAA)]);
+        m.extend([(0x306C, 0x5000), (0x3070, 0x503C)]);
+        put(&mut m, 0x5000, 0x6000, "640 X 480");
+        m.extend([(0x2004, page::crc32("S_contrast")), (0x2008, 0x4000), (0x200C, 0x7000), (0x204C, 2), (0x4000, 0xBB)]);
+        // two keyframes, the second where it stays
+        m.extend([(0x7004, 0x7100), (0x7008, 0x7108), (0x7104, 0x7200), (0x7204, 0x7300), (0x7308, 0x010E_0050)]);
+        let names = names_in(b"S_contrast\0");
+        let found = controls(0x100, "P_DisplaySettings", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let told: Vec<_> = found.iter().map(|c| (c.kind, c.x, c.y)).collect();
+        assert_eq!(told, [("slider", 80, 270)]);
+    }
+
+    #[test]
+    fn a_labels_top_comes_after_its_right_edge() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x204), (0x200, 0x1000)]);
+        m.extend([(0x1004, page::crc32("L_Title")), (0x1008, 0x3000), (0x3000, 0xAA)]);
+        m.extend([(0x3014, 0x0143_0037), (0x3018, 0x0038_0028)]);
+        put(&mut m, 0x3038, 0x6000, "SETTINGS");
+        let names = names_in(b"L_Title\0");
+        let found = controls(0x100, "P_DisplaySettings", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        assert_eq!((found[0].text.as_str(), found[0].x, found[0].y), ("SETTINGS", 55, 40));
+    }
+
+    #[test]
+    fn text_is_quoted_for_json() {
+        assert_eq!(quoted("a\"b\\c\n"), r#""a\"b\\c ""#);
+    }
+}

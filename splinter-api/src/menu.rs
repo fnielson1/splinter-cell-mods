@@ -374,7 +374,7 @@ fn overlaps(a: &View, b: &View) -> bool {
 }
 
 /// A value read from an address that may be nonsense.
-unsafe fn probe(at: usize) -> Option<u32> {
+pub(crate) unsafe fn probe(at: usize) -> Option<u32> {
     let mut value = 0u32;
     let mut got = 0;
     let to = std::ptr::addr_of_mut!(value).cast();

@@ -20,6 +20,7 @@ mod mouse;
 mod net;
 mod page;
 mod remote;
+mod screen;
 mod shared;
 mod sight;
 

@@ -55,6 +55,18 @@ System\scripts\SplinterAPI.ini with these two lines and restart the game:
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 
+Menus can also be driven by what is on them, from PowerShell, with
+tools\GameDriver.psm1 in the source. A step waits for its control, and says
+what was on screen when it does not appear:
+  Import-Module .\tools\GameDriver.psm1
+  $game = Connect-Game -Id (Get-Process splintercell3)[0].Id
+  $game | Invoke-GameClick -Text COOP
+  $game | Invoke-GameClick -Text LAN
+  Get-GameTree $game | Select-Object -ExpandProperty controls
+tools\start-coop.ps1 takes two copies on one PC into a co-op mission.
+A control scrolled out of sight is still listed, so scroll to it with the
+arrow keys before clicking it.
+
 Uninstall (only once no mod needs it) by deleting these from the game folder:
   System\d3d9.dll
   System\scripts\SplinterAPI.asi, SplinterAPI.log and SplinterAPI.ini
