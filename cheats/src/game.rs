@@ -164,6 +164,12 @@ impl Players {
         Players { game, layout: None, controllers: Vec::new(), wait: 0, pawns: Vec::new(), was_on: false, count: 0 }
     }
 
+    /// Times the looks by a frame number both co-op copies count alike, so that
+    /// they find new objects in the same frame. Call before `apply`.
+    pub fn follow(&mut self, frame: u32) {
+        self.wait = (LOOK_EVERY - frame % LOOK_EVERY) % LOOK_EVERY;
+    }
+
     /// Call once per frame. Gives the number of players made invisible when it
     /// changes. Turning it off makes them visible once, and after that leaves the
     /// flag to the game, whose scripts may use it.

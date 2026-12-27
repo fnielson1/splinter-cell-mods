@@ -20,6 +20,7 @@ mod mouse;
 mod net;
 mod page;
 mod remote;
+mod shared;
 mod sight;
 
 use splinter_api_sdk::*;
@@ -92,6 +93,8 @@ static TABLE: Table = Table {
     input_move: input::input_move,
     input_release: input::input_release,
     on_sight: sight::on_sight,
+    add_shared_flag: shared::add_shared_flag,
+    in_coop: coop::coop_running,
 };
 
 /// # Safety

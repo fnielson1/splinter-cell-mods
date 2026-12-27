@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 3;
+pub const MINOR: u32 = 4;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -66,6 +66,10 @@ pub type ConnectFn = unsafe extern "system" fn(via: u32, to: *const Endpoint);
 /// when not 0.
 /// Runs on the game's thread.
 pub type SightFn = extern "system" fn(actor: *const std::ffi::c_void) -> u8;
+/// The value of a shared setting for the next frame of a co-op game, on when not
+/// 0. `frame` counts them. Both copies get the same calls at the same points of the
+/// simulation, on the game's thread, so what is done here keeps them in step.
+pub type SharedFn = extern "system" fn(on: u8, frame: u32);
 /// A slider runs from 0 to 200.
 pub type SliderGetFn = extern "system" fn() -> f32;
 pub type SliderSetFn = extern "system" fn(value: f32);
@@ -107,6 +111,9 @@ pub struct Table {
     pub input_release: extern "system" fn(input: u32),
     // added in 1.3
     pub on_sight: extern "system" fn(callback: SightFn) -> bool,
+    // added in 1.4
+    pub add_shared_flag: extern "system" fn(want: CheckboxGetFn, apply: SharedFn) -> bool,
+    pub in_coop: extern "system" fn() -> u8,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot
