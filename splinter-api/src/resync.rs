@@ -297,7 +297,7 @@ pub unsafe fn sending(session: *mut c_void, number: u32) {
     if state.session == session as usize && state.reseeded != number && state.reseed_from.is_some_and(|from| number >= from) {
         state.reseeded = number;
         if let Some(world) = &state.world {
-            world.reseed(session, number.wrapping_mul(0x9E37_79B9));
+            world.reseed(number.wrapping_mul(0x9E37_79B9));
         }
     }
     if PERTURB.load(Relaxed) == KEEP {

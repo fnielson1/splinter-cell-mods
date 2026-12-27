@@ -345,8 +345,11 @@ impl World {
     }
 
     /// Seeds the random numbers the two copies share.
-    pub unsafe fn reseed(&self, session: *mut c_void, value: u32) {
-        (self.seed)(session.cast::<u8>().add(GENERATOR).cast(), value);
+    pub unsafe fn reseed(&self, value: u32) {
+        let session = coop::session();
+        if !session.is_null() {
+            (self.seed)(session.cast::<u8>().add(GENERATOR).cast(), value);
+        }
     }
 
     /// A copy of the characters, to send.
