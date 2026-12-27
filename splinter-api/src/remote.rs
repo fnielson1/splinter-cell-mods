@@ -23,6 +23,7 @@ use windows_sys::Win32::System::Pipes::{
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Status,
+    Tree,
     Down(Key),
     Up(Key),
     Tap(Key, u64),
@@ -83,6 +84,7 @@ fn parse(line: &str) -> Result<Command, String> {
     let distance = |word: &str| word.parse::<i32>().map_err(|_| format!("'{word}' is not a distance"));
     Ok(match (verb, words.as_slice()) {
         ("status", []) => Command::Status,
+        ("tree", []) => Command::Tree,
         ("down", [k]) => Command::Down(named(k)?),
         ("up", [k]) => Command::Up(named(k)?),
         ("tap", [k]) => Command::Tap(named(k)?, 100),
@@ -224,6 +226,7 @@ fn pause(ms: u64, file: &std::fs::File) -> Result<(), String> {
 fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
     match command {
         Command::Status => return Ok(status()),
+        Command::Tree => return Ok(crate::screen::tree(crate::coop::frames().0)),
         Command::Down(key) => input::set(REMOTE, key, true),
         Command::Up(key) => input::set(REMOTE, key, false),
         Command::Tap(key, ms) => {
@@ -250,10 +253,13 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
 
 fn status() -> String {
     let (width, height) = draw::size();
+    let cursor = crate::screen::cursor();
     format!(
-        "pid {} size {width}x{height} mouse movements read {} screens {} coop frame {}",
+        "pid {} size {width}x{height} mouse movements read {} cursor {},{} screens {} coop frame {}",
         std::process::id(),
         input::movements_read(),
+        cursor.0,
+        cursor.1,
         crate::screen::open(),
         crate::coop::frames().0
     )

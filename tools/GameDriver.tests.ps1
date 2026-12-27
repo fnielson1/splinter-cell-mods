@@ -39,3 +39,17 @@ Check 'a disabled control is not usable' ($disabled -match 'disabled')
 Check 'a screen is waited for' ($null -ne (Wait-GameState (FakeGame $menu) -Screen P_MenuSolo))
 $none = Failure { Wait-GameState (FakeGame $menu) -InMission -Seconds 1 }
 Check 'a mission is waited for' ($none -match 'a co-op mission')
+
+# a cursor that goes only half as far as it is moved
+$at = @{ x = 0; y = 0; clicked = $null }
+$tree = 'ok ' + (@{ screens = @('P_MenuSolo'); coopFrame = 0; controls = @((Control button 'PLAY')) } | ConvertTo-Json -Compress -Depth 4)
+$mouse = Connect-Game -Transport {
+    param($line)
+    if ($line -eq 'tree') { return $tree }
+    if ($line -eq 'status') { return "ok pid 1 cursor $($at.x),$($at.y) screens P_MenuSolo coop frame 0" }
+    if ($line -match '^move (-?\d+) (-?\d+)') { $at.x += [int]([int]$Matches[1] / 2); $at.y += [int]([int]$Matches[2] / 2) }
+    if ($line -match '^tap mouse1') { $at.clicked = "$($at.x),$($at.y)" }
+    'ok'
+}.GetNewClosure()
+$null = Invoke-GameClick $mouse -Text PLAY
+Check 'the click lands on the control' ($at.clicked -and [Math]::Abs($at.x - 22) -le 4 -and [Math]::Abs($at.y - 107) -le 4)

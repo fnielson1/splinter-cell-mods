@@ -4,7 +4,7 @@
 #
 #   Import-Module .\tools\GameDriver.psm1
 #   $game = Connect-Game -Id 1234
-#   $game | Wait-GameControl -Text COOP -Type button
+#   $game | Invoke-GameClick -Text COOP
 #   $game | Send-GameKey enter
 #   $game | Wait-GameState -InMission
 $ErrorActionPreference = 'Stop'
@@ -54,16 +54,17 @@ function Get-GameTree {
     process { Send-GameCommand $Game 'tree' | ConvertFrom-Json }
 }
 
-function Select-GameControl($Tree, $Text, $Name, $Type, $Screen) {
+function Select-GameControl($Tree, $Text, $Name, $Type, $Screen, $Value) {
     $Tree.controls | Where-Object {
         (-not $Text -or $_.text -eq $Text) -and (-not $Name -or $_.name -eq $Name) -and
-        (-not $Type -or $_.type -eq $Type) -and (-not $Screen -or $_.screen -eq $Screen)
+        (-not $Type -or $_.type -eq $Type) -and (-not $Screen -or $_.screen -eq $Screen) -and
+        (-not $Value -or $_.value -eq $Value)
     }
 }
 
 function Format-GameControl($Control) {
     $state = @(if ($Control.focused) { 'focused' }; if (-not $Control.enabled) { 'disabled' }) -join ', '
-    "  $($Control.screen) $($Control.type) '$($Control.text)' $($Control.name) $state".TrimEnd()
+    "  $($Control.screen) $($Control.type) '$($Control.text)'$(if ($Control.value) { " = '$($Control.value)'" }) $($Control.name) $state".TrimEnd()
 }
 
 function Format-GameTree($Tree) {
@@ -108,24 +109,72 @@ function Wait-GameControl {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, ValueFromPipeline)]$Game, [string]$Text, [string]$Name, [string]$Type, [string]$Screen,
-        [int]$Seconds = 30
+        [string]$Value, [int]$Seconds = 30
     )
     process {
         if (-not $Text -and -not $Name -and -not $Type) { throw 'Say which control: -Text, -Name or -Type.' }
         $wanted = Format-GameQuery $Text $Name $Type $Screen
+        if ($Value) { $wanted += " set to '$Value'" }
         $seen = @{ place = $null }
         Wait-GameTree $Game {
             param($tree)
-            $matched = @(Select-GameControl $tree $Text $Name $Type $Screen)
+            $matched = @(Select-GameControl $tree $Text $Name $Type $Screen $Value)
             # waiting does not make two controls into one
             if ($matched.Count -gt 1) {
                 throw "$wanted matches $($matched.Count) controls`n$(@($matched | ForEach-Object { Format-GameControl $_ }) -join "`n")"
             }
-            if ($matched.Count -eq 0 -or -not $matched[0].enabled) { $seen.place = $null; return }
+            # a screen on its way in has its controls in the corner
+            if ($matched.Count -eq 0 -or -not $matched[0].enabled -or -not ($matched[0].x -or $matched[0].y)) {
+                $seen.place = $null
+                return
+            }
             $place = "$($matched[0].screen) $($matched[0].x) $($matched[0].y)"
             if ($seen.place -eq $place) { return $matched[0] }
             $seen.place = $place
         } "a usable $wanted" $Seconds
+    }
+}
+
+function Get-GameCursor($Game) {
+    if ((Send-GameCommand $Game 'status') -notmatch 'cursor (\d+),(\d+)') { throw 'This version of the mod does not say where the cursor is.' }
+    [int]$Matches[1], [int]$Matches[2]
+}
+
+# Moves the menu cursor to a place on the 640x480 page. A movement does not move
+# the cursor by as much, so this looks where it got to and moves again.
+function Move-GameCursor($Game, [int]$X, [int]$Y) {
+    $gain = 1.0, 1.0
+    for ($try = 0; $try -lt 25; $try++) {
+        $at = Get-GameCursor $Game
+        $left = ($X - $at[0]), ($Y - $at[1])
+        if ([Math]::Abs($left[0]) -le 4 -and [Math]::Abs($left[1]) -le 4) { return }
+        $by = 0, 1 | ForEach-Object { [int][Math]::Round($left[$_] / $gain[$_]) }
+        $null = Send-GameCommand $Game "move $($by[0]) $($by[1]) 50"
+        $null = Send-GameCommand $Game 'wait 60'
+        # how far a movement really goes, from what this one did
+        $now = Get-GameCursor $Game
+        foreach ($axis in 0, 1) {
+            if ([Math]::Abs($by[$axis]) -ge 20 -and $now[$axis] -ne $at[$axis]) {
+                $gain[$axis] = [Math]::Max(0.2, [Math]::Min(5.0, ($now[$axis] - $at[$axis]) / $by[$axis]))
+            }
+        }
+    }
+    throw "the cursor would not go to $X,$Y; it is at $((Get-GameCursor $Game) -join ',')"
+}
+
+# Waits for the control and clicks it with the mouse, as a player would.
+function Invoke-GameClick {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, ValueFromPipeline)]$Game, [string]$Text, [string]$Name, [string]$Type, [string]$Screen,
+        [string]$Value, [int]$Seconds = 30
+    )
+    process {
+        $control = Wait-GameControl $Game -Text $Text -Name $Name -Type $Type -Screen $Screen -Value $Value -Seconds $Seconds
+        # a little way in from the top left corner
+        Move-GameCursor $Game ($control.x + 12) ($control.y + 7)
+        $null = Send-GameCommand $Game 'tap mouse1 100'
+        $Game
     }
 }
 
@@ -156,4 +205,4 @@ function Wait-GameState {
 }
 
 Export-ModuleMember -Function Connect-Game, Disconnect-Game, Send-GameCommand, Send-GameKey, Get-GameTree,
-    Find-GameControl, Wait-GameControl, Wait-GameState
+    Find-GameControl, Wait-GameControl, Invoke-GameClick, Wait-GameState
