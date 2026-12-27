@@ -35,7 +35,7 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
-For the Steam version of the game. Provides interface 1.5.
+For the Steam version of the game. Provides interface 1.6.
 
 Install it first, then the mods you want:
   1. Close the game.

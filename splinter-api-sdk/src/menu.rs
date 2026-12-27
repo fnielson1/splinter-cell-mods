@@ -22,7 +22,7 @@ pub struct Find<'a> {
     pub kind: Option<&'a str>,
     /// Such as "P_MenuCoop".
     pub screen: Option<&'a str>,
-    /// What a list row is set to.
+    /// What a list row or slider is set to, or a checkbox's "on" or "off".
     pub value: Option<&'a str>,
 }
 
@@ -67,7 +67,12 @@ pub struct Control {
     pub screen: String,
     pub kind: String,
     pub text: String,
+    /// What a list row or a slider is set to, or "on" or "off" for a checkbox.
+    /// Sliders and checkboxes have it from 1.6.
     pub value: String,
+    /// A slider's lowest and highest value. None for other controls, and before
+    /// 1.6.
+    pub range: Option<(i32, i32)>,
     pub name: String,
     pub focused: bool,
     pub enabled: bool,
@@ -94,33 +99,46 @@ unsafe fn owned(text: *const Text) -> String {
     }
 }
 
-unsafe fn control(c: &abi::Control) -> Control {
+/// `ranged` is whether the installed SplinterAPI is new enough to have `min`
+/// and `max`. An older one's control ends before them, so the fields are read
+/// one by one, never the whole of it.
+unsafe fn control(c: *const abi::Control, ranged: bool) -> Control {
+    let kind = owned(std::ptr::addr_of!((*c).kind));
+    let range = (ranged && kind == "slider").then(|| ((*c).min, (*c).max));
     Control {
-        screen: owned(&c.screen),
-        kind: owned(&c.kind),
-        text: owned(&c.text),
-        value: owned(&c.value),
-        name: owned(&c.name),
-        focused: c.focused != 0,
-        enabled: c.enabled != 0,
-        x: c.x,
-        y: c.y,
+        range,
+        kind,
+        screen: owned(std::ptr::addr_of!((*c).screen)),
+        text: owned(std::ptr::addr_of!((*c).text)),
+        value: owned(std::ptr::addr_of!((*c).value)),
+        name: owned(std::ptr::addr_of!((*c).name)),
+        focused: (*c).focused != 0,
+        enabled: (*c).enabled != 0,
+        x: (*c).x,
+        y: (*c).y,
     }
 }
 
+struct Reading {
+    menu: Menu,
+    ranged: bool,
+}
+
 unsafe extern "system" fn add_screen(menu: *mut c_void, name: *const Text) {
-    (*menu.cast::<Menu>()).screens.push(owned(name));
+    (*menu.cast::<Reading>()).menu.screens.push(owned(name));
 }
 
 unsafe extern "system" fn add_control(menu: *mut c_void, found: *const abi::Control) {
-    (*menu.cast::<Menu>()).controls.push(control(&*found));
+    let reading = &mut *menu.cast::<Reading>();
+    reading.menu.controls.push(control(found, reading.ranged));
 }
 
-type Told = Box<dyn FnOnce(Outcome) + Send>;
+/// What to call with the outcome, and whether its control has a range.
+type Told = (Box<dyn FnOnce(Outcome) + Send>, bool);
 
 unsafe extern "system" fn done(context: *mut c_void, ok: u8, message: *const Text, found: *const abi::Control) {
-    let told = *Box::from_raw(context.cast::<Told>());
-    told(if ok != 0 { Ok(found.as_ref().map(|c| control(c))) } else { Err(owned(message)) });
+    let (told, ranged) = *Box::from_raw(context.cast::<Told>());
+    told(if ok != 0 { Ok((!found.is_null()).then(|| control(found, ranged))) } else { Err(owned(message)) });
 }
 
 impl SplinterApi {
@@ -129,9 +147,9 @@ impl SplinterApi {
         if !self.has(5) {
             return None;
         }
-        let mut menu = Menu::default();
-        unsafe { ((*self.table()).read_menu)(add_screen, add_control, (&mut menu as *mut Menu).cast()) };
-        Some(menu)
+        let mut reading = Reading { menu: Menu::default(), ranged: self.has(6) };
+        unsafe { ((*self.table()).read_menu)(add_screen, add_control, (&mut reading as *mut Reading).cast()) };
+        Some(reading.menu)
     }
 
     /// None before 1.5.
@@ -188,7 +206,8 @@ impl SplinterApi {
             None => Text { ptr: std::ptr::null(), len: 0 },
         };
         let query = abi::Query { text: text(0), name: text(1), kind: text(2), screen: text(3), value: text(4) };
-        let context = Box::into_raw(Box::new(Box::new(then) as Told));
+        let told: Told = (Box::new(then), self.has(6));
+        let context = Box::into_raw(Box::new(told));
         let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
         let started = unsafe { ((*self.table()).automate)(input, kind, &query, timeout, done, context.cast()) };
         if !started {

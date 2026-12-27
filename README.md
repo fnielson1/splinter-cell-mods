@@ -17,7 +17,7 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.5 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.6 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
@@ -90,6 +90,10 @@ input.click(&Find::text("COOP"), Duration::from_secs(30), |outcome| { /* next */
 `examples/menu-test` takes a copy into the co-op lobby this way. `api.menu()`
 reads what is on screen, `api.wait_for` waits for a control, screen or mission,
 and `api.screenshot` saves what is drawn.
+
+From 1.6 a slider also tells its `value` and `range`, and a checkbox whether it
+is `on` or `off`. A mod's slider or checkbox has its label as its `text`, as the
+label beside it does, so give a kind to tell them apart.
 
 Settings appear under Settings > Controls in the order they are added:
 

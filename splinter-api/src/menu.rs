@@ -72,6 +72,18 @@ fn on_page() -> &'static [Setting] {
     ON_PAGE.get().map_or(&[], Vec::as_slice)
 }
 
+/// The controls this put on the page, whose names the game's program does not
+/// have: each one's name, what it is and, for a mod's setting, its label.
+pub(crate) fn mod_controls() -> Vec<(String, Kind, String)> {
+    let settings = on_page();
+    let mine = settings.iter().enumerate().map(|(i, s)| {
+        let kind = s.control.kind();
+        (page::control_name(i, kind), kind, s.label.clone())
+    });
+    let scrollbar = (page::last_offset(settings.len()) > 0).then(|| (page::SCROLL.into(), Kind::Slider, String::new()));
+    mine.chain(scrollbar).collect()
+}
+
 fn kinds() -> Vec<Kind> {
     on_page().iter().map(|s| s.control.kind()).collect()
 }

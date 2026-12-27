@@ -2,6 +2,7 @@
 //! driving it with remote control can wait for a control and click it instead of
 //! guessing how long things take.
 
+use crate::page::Kind;
 use crate::{hooks, lock, log, menu, page};
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -122,6 +123,11 @@ const CELL_VALUE: usize = 0x20;
 /// Left and top, two bytes each. A label's are left, right, top and bottom.
 const BUTTON_PLACE: usize = 0x10;
 const PLACE: usize = 0x14;
+/// A slider's ends, whole numbers, and where it is between them.
+const RANGE: (usize, usize) = (0x84, 0x88);
+const SLIDER_VALUE: usize = 0x8C;
+/// Whether a checkbox is ticked, which its entry keeps.
+const TICKED: usize = 0x50;
 const ROW_HEIGHT: u32 = 19;
 /// Where a window keeps the menu cursor, left and top.
 const CURSOR: usize = 0x16;
@@ -160,8 +166,10 @@ pub struct Control {
     pub screen: &'static str,
     pub kind: &'static str,
     pub text: String,
-    /// What a list row is set to.
+    /// What a list row or a slider is set to, or "on" or "off" for a checkbox.
     pub value: String,
+    /// A slider's lowest and highest value.
+    pub range: Option<(i32, i32)>,
     pub name: String,
     pub focused: bool,
     pub enabled: bool,
@@ -206,12 +214,32 @@ fn rest(entry: usize, read: Read) -> Option<(u32, u32)> {
     Some((point & 0xFFFF, point >> 16))
 }
 
+/// A control SplinterAPI added: its name, what it is and its label.
+struct Added {
+    name: String,
+    kind: Type,
+    label: String,
+}
+
+fn added() -> HashMap<u32, Added> {
+    let added = |(name, kind, label): (String, Kind, String)| {
+        let kind = match kind {
+            Kind::Slider => Type::Slider,
+            Kind::Checkbox => Type::Checkbox,
+            Kind::Button => Type::Button,
+        };
+        (page::crc32(&name), Added { name, kind, label })
+    };
+    menu::mod_controls().into_iter().map(added).collect()
+}
+
 /// The widget's table of methods tells its type. `types` holds those seen on
 /// controls whose names say what they are.
 fn controls(
     page: usize,
     screen: &'static str,
     names: &HashMap<u32, String>,
+    mine: &HashMap<u32, Added>,
     types: &mut HashMap<u32, Type>,
     read: Read,
 ) -> Vec<Control> {
@@ -225,20 +253,23 @@ fn controls(
         })
         .collect();
     for &(_, id, _, class) in &entries {
-        if let Some(kind) = type_of(id, names.get(&id).map_or("", String::as_str)) {
+        // a mod's checkbox is named like a button, so what was added says itself
+        let named = || type_of(id, names.get(&id).map_or("", String::as_str));
+        if let Some(kind) = mine.get(&id).map(|added| added.kind).or_else(named) {
             types.insert(class, kind);
         }
     }
     let mut out = Vec::new();
     for (entry, id, widget, class) in entries {
         let Some(&kind) = types.get(&class) else { continue };
-        let name = names.get(&id).cloned().unwrap_or_default();
+        let added = mine.get(&id);
+        let name = added.map(|a| &a.name).or_else(|| names.get(&id)).cloned().unwrap_or_default();
         let place = |at: usize| read(widget + at).map_or((0, 0), |v| (v & 0xFFFF, v >> 16));
         let flags = read(entry + ENTRY_FLAGS).unwrap_or(0);
         let (focused, enabled) =
             if kind == Type::Label { (false, true) } else { (flags & FOCUSED != 0, flags & USABLE != 0) };
         let add = |out: &mut Vec<Control>, kind, text, focused, (x, y)| {
-            out.push(Control { screen, kind, text, value: String::new(), name: name.clone(), focused, enabled, x, y });
+            out.push(Control { screen, kind, text, name: name.clone(), focused, enabled, x, y, ..Control::default() });
         };
         match kind {
             Type::Button => add(&mut out, "button", string(widget + BUTTON_TEXT, read), focused, place(BUTTON_PLACE)),
@@ -248,8 +279,20 @@ fn controls(
             }
             Type::Checkbox | Type::Slider => {
                 let at = rest(entry, read).unwrap_or_else(|| place(PLACE));
-                let kind = if kind == Type::Slider { "slider" } else { "checkbox" };
-                add(&mut out, kind, String::new(), focused, at);
+                let (told, value, range) = if kind == Type::Slider {
+                    let value = read(widget + SLIDER_VALUE).map(|bits| f32::from_bits(bits).to_string());
+                    let range = read(widget + RANGE.0).zip(read(widget + RANGE.1));
+                    ("slider", value, range.map(|(low, high)| (low as i32, high as i32)))
+                } else {
+                    let ticked = read(entry + TICKED).map(|v| if v & 0xFF != 0 { "on" } else { "off" });
+                    ("checkbox", ticked.map(String::from), None)
+                };
+                let label = added.map_or_else(String::new, |a| a.label.clone());
+                add(&mut out, told, label, focused, at);
+                if let Some(control) = out.last_mut() {
+                    control.value = value.unwrap_or_default();
+                    control.range = range;
+                }
             }
             Type::List if read(entry + ENTRY_SHOWN) == Some(0) => {}
             Type::List => {
@@ -320,6 +363,7 @@ pub fn read() -> Tree {
     static TYPES: Mutex<Option<HashMap<u32, Type>>> = Mutex::new(None);
     let read = |at: usize| unsafe { menu::probe(at) };
     let windows = lock(&WINDOWS).clone();
+    let mine = added();
     let mut types = lock(&TYPES);
     let types = types.get_or_insert_with(HashMap::new);
     let mut tree = Tree { coop_frame: crate::coop::frames().0, ..Tree::default() };
@@ -329,7 +373,7 @@ pub fn read() -> Tree {
         tree.screens.extend(open.iter().map(|&(name, _)| name));
         if let Some(&(name, page)) = open.last() {
             if seen.insert(page) {
-                tree.controls.extend(controls(page, name, program_names(), types, &read));
+                tree.controls.extend(controls(page, name, program_names(), &mine, types, &read));
             }
         }
     }
@@ -337,8 +381,10 @@ pub fn read() -> Tree {
 }
 
 pub fn json(c: &Control) -> String {
+    // only a slider has ends
+    let range = c.range.map_or_else(String::new, |(low, high)| format!(r#","min":{low},"max":{high}"#));
     format!(
-        r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"x":{},"y":{}}}"#,
+        r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"x":{},"y":{}{range}}}"#,
         quoted(c.screen), c.kind, quoted(&c.text), quoted(&c.value), quoted(&c.name), c.focused, c.enabled, c.x, c.y
     )
 }
@@ -410,7 +456,7 @@ mod tests {
         put(&mut m, 0x503C, 0x6100, "COOP");
         put(&mut m, 0x4028, 0x6200, "JOIN");
         let names = names_in(b"junk\0B_Join\0L_Title\0");
-        let found = controls(0x100, "P_MenuCoop", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_MenuCoop", &names, &HashMap::new(), &mut HashMap::new(), &|at| m.get(&at).copied());
         let told: Vec<_> = found.iter().map(|c| (c.kind, c.text.as_str(), c.focused, c.enabled, c.x, c.y)).collect();
         assert_eq!(
             told,
@@ -428,9 +474,28 @@ mod tests {
         // two keyframes, the second where it stays
         m.extend([(0x7004, 0x7100), (0x7008, 0x7108), (0x7104, 0x7200), (0x7204, 0x7300), (0x7308, 0x010E_0050)]);
         let names = names_in(b"S_contrast\0");
-        let found = controls(0x100, "P_DisplaySettings", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_DisplaySettings", &names, &HashMap::new(), &mut HashMap::new(), &|at| m.get(&at).copied());
         let told: Vec<_> = found.iter().map(|c| (c.kind, c.x, c.y)).collect();
         assert_eq!(told, [("slider", 80, 270)]);
+    }
+
+    #[test]
+    fn a_slider_tells_its_value_and_ends_and_a_checkbox_its_state() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x208), (0x200, 0x1000), (0x204, 0x2000)]);
+        m.extend([(0x1004, page::crc32("S_ModSlider0")), (0x1008, 0x3000), (0x104C, 2), (0x3000, 0xAA)]);
+        m.extend([(0x3014, 0x010E_0038), (0x3084, -5i32 as u32), (0x3088, 200), (0x308C, 62.5f32.to_bits())]);
+        m.extend([(0x2004, page::crc32("B_ModCheckbox1")), (0x2008, 0x4000), (0x204C, 2), (0x2050, 1), (0x4000, 0xBB)]);
+        m.insert(0x4014, 0x0140_0212);
+        let mine = |name: &str, kind, label: &str| (page::crc32(name), Added { name: name.into(), kind, label: label.into() });
+        let mine = HashMap::from([
+            mine("S_ModSlider0", Type::Slider, "SPEED"),
+            mine("B_ModCheckbox1", Type::Checkbox, "UNSEEN"),
+        ]);
+        let found = controls(0x100, "P_Controls_keyboard", &HashMap::new(), &mine, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let told: Vec<_> = found.iter().map(|c| (c.kind, c.text.as_str(), c.value.as_str(), c.range)).collect();
+        assert_eq!(told, [("slider", "SPEED", "62.5", Some((-5, 200))), ("checkbox", "UNSEEN", "on", None)]);
+        assert!(json(&found[0]).ends_with(r#""min":-5,"max":200}"#));
+        assert!(!json(&found[1]).contains("min"));
     }
 
     #[test]
@@ -440,7 +505,7 @@ mod tests {
         m.extend([(0x3014, 0x0143_0037), (0x3018, 0x0038_0028)]);
         put(&mut m, 0x3038, 0x6000, "SETTINGS");
         let names = names_in(b"L_Title\0");
-        let found = controls(0x100, "P_DisplaySettings", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_DisplaySettings", &names, &HashMap::new(), &mut HashMap::new(), &|at| m.get(&at).copied());
         assert_eq!((found[0].text.as_str(), found[0].x, found[0].y), ("SETTINGS", 55, 40));
     }
 
