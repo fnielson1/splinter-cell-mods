@@ -52,3 +52,14 @@ Ubisoft's Magma UI in 640x480 pages. What is known:
 - [A screen is listed before it accepts input, during its slide-in] → usable means enabled and in the same place in two
   readings.
 - [Game update or other version] → signature not found: `tree` answers an error, other commands keep working.
+
+## Findings (2026-12-27)
+
+- Clicking by mouse works on an unfocused windowed copy. A movement does not move the cursor by as much, so the
+  cursor's place (window + 0x16) is read back and the movement repeated. The keyboard fallback was not needed.
+- A control's type is learned from the class of controls whose names say it (`B_`, `L_`, `S_`), and the names are read
+  from the loaded program. The main menus' list has no name there and is known by its number.
+- Button text is at widget + 0x28, label text at + 0x38. A list's rows are 0x3C apart from + 0x6C, the selected one at
+  + 0xA8; a two-column row keeps label and value in cells at row + 0x24.
+- A screen on its way in has its controls at 0,0, which is not usable.
+

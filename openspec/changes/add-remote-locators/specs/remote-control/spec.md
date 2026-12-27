@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Controls on screen can be listed
-A program SHALL be able to get the controls of the menu screens open in a copy: each one's screen, type, visible text,
+A program SHALL be able to get the controls of the menu screen a copy shows on top: each one's screen, type, visible text,
 name where it has a known one, whether it has the focus, whether it can be used, and where it is.
 
 #### Scenario: Main menu
