@@ -22,6 +22,7 @@ mod net;
 mod page;
 mod remote;
 mod resync;
+mod screen;
 mod shared;
 mod sight;
 mod world;

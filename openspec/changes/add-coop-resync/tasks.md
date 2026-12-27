@@ -28,6 +28,6 @@
 
 ## 4. Release
 
-- [ ] 4.1 Set version 1.9.0, update the SplinterAPI README and NOTES.md; verify `build.ps1` and `cargo test` pass
+- [x] 4.1 Set version 1.9.0, update the SplinterAPI README and NOTES.md; verify `build.ps1` and `cargo test` pass
 - [x] 4.2 In two copies, check each spec scenario, including one updated copy only and a difference that is not copied
 - [ ] 4.3 Run the same forced mismatch between two PCs and record the result in NOTES.md

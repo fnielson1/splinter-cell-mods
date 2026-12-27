@@ -22,10 +22,12 @@ which Cheats uses for invisibility.
 
 Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
 tries to bring them back together instead of ending the session. Both copies take
-the host's random numbers and the host's position, facing and health of the
-players and guards. It takes about 3 seconds, with a notice on screen, and
-characters may step back a little. Nothing else is copied (alerts and what guards
-are doing, doors, objects, inventory), so it does not always work: a guard that
+the host's random numbers, the position, facing and health of the players and
+guards, and how far each guard is along their patrol. It takes about 3 seconds,
+with a notice on screen, and characters may step back a little. While both players
+have this on, both copies also restart their random numbers at every check, so
+that things such as blinking no longer count as a difference. Nothing else is
+copied (alerts, doors, objects, inventory), so it does not always work: a guard that
 is out of place on one PC can still end the session. After 3 tries in a minute
 the game disconnects as before. Both players need SplinterAPI 1.9.0 or newer. To
 turn it off, add to System\scripts\SplinterAPI.ini on either PC:
@@ -67,6 +69,18 @@ System\scripts\SplinterAPI.ini with these two lines and restart the game:
   enabled=0
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
+
+Menus can also be driven by what is on them, from PowerShell, with
+tools\GameDriver.psm1 in the source. A step waits for its control, and says
+what was on screen when it does not appear:
+  Import-Module .\tools\GameDriver.psm1
+  $game = Connect-Game -Id (Get-Process splintercell3)[0].Id
+  $game | Invoke-GameClick -Text COOP
+  $game | Invoke-GameClick -Text LAN
+  Get-GameTree $game | Select-Object -ExpandProperty controls
+tools\start-coop.ps1 takes two copies on one PC into a co-op mission.
+A control scrolled out of sight is still listed, so scroll to it with the
+arrow keys before clicking it.
 
 Uninstall (only once no mod needs it) by deleting these from the game folder:
   System\d3d9.dll

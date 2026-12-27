@@ -4,6 +4,7 @@ param(
     [string]$Game = "${env:ProgramFiles(x86)}\Steam\steamapps\common\Splintercell Chaos Theory"
 )
 $ErrorActionPreference = 'Stop'
+Import-Module "$PSScriptRoot\GameDriver.psm1"
 
 $system = Join-Path $Game 'System'
 $ini = Join-Path $system 'scripts\SplinterCellChaosTheory.WidescreenFix.ini'
@@ -29,12 +30,27 @@ try {
     }
     [IO.File]::WriteAllText($ini, $text)
 
+    # until a copy shows its first menu
+    function Wait-Menu($copy) {
+        $end = [DateTime]::UtcNow.AddSeconds(120)
+        while ($true) {
+            if ($copy.HasExited) { throw 'The game has closed.' }
+            try {
+                $game = Connect-Game -Id $copy.Id
+                try { $null = Wait-GameState $game -Screen P_MenuGameType -Seconds 1; return } finally { Disconnect-Game $game }
+            } catch {
+                if ([DateTime]::UtcNow -ge $end) { throw "The game did not reach its menu: $_" }
+                Start-Sleep -Milliseconds 500
+            }
+        }
+    }
+
     $first = Start-Process (Join-Path $system 'splintercell3.exe') -WorkingDirectory $system -PassThru
-    Start-Sleep 25
+    Wait-Menu $first
     python -I (Join-Path $PSScriptRoot 'close-mutex.py') $first.Id
     if ($LASTEXITCODE -ne 0) { throw 'Could not make room for a second copy.' }
     $second = Start-Process (Join-Path $system 'splintercell3.exe') -WorkingDirectory $system -PassThru
-    Start-Sleep 25
+    Wait-Menu $second
 } finally {
     [IO.File]::WriteAllBytes($ini, $original)
 }
