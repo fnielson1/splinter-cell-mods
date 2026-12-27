@@ -157,6 +157,10 @@ struct State {
     panel: u32,
     /// The last frame the total was started again for.
     rebased: u32,
+    /// Once both players are known to have this, the frame from which the
+    /// random numbers are seeded anew for every check.
+    reseed_from: Option<u32>,
+    reseeded: u32,
 }
 
 /// None while resyncing is off.
@@ -174,7 +178,7 @@ pub fn start() {
     match frame::hook().and_then(|()| world::World::find()) {
         Ok(world) => {
             let panel = draw::panel_create();
-            *lock(&STATE) = Some(State { resync: Resync::default(), session: 0, world: Some(world), panel, rebased: 0 });
+            *lock(&STATE) = Some(State { resync: Resync::default(), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0 });
             log("co-op: resyncs instead of disconnecting when both players can");
         }
         Err(message) => log(&format!("co-op: cannot resync: {message}")),
@@ -211,6 +215,8 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
     if state.session != session as usize {
         state.session = session as usize;
         state.resync = Resync::default();
+        state.reseed_from = None;
+        state.reseeded = 0;
         notice(state.panel, false);
         PERTURB.store(NOTHING, Relaxed);
     }
@@ -225,7 +231,8 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         PERTURB.store(NOTHING, Relaxed);
     }
     // only read when it can matter
-    let players = if !same || state.resync.running() {
+    let ask = state.reseed_from.is_none() && number % 64 == 0;
+    let players = if !same || state.resync.running() || ask {
         let slots = SLOTS.map(|slot| frame::values(session, slot));
         slots[0]
             .iter()
@@ -237,6 +244,11 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
     } else {
         Vec::new()
     };
+    // both copies see the same values for a frame, so both start at the same one
+    if ask && players.iter().all(|p| p.1[0] == MARK) && players.iter().any(|p| p.0 != players[0].0) {
+        state.reseed_from = Some(number + 64);
+        log(&format!("co-op: from frame {} every check has its own random numbers", number + 64));
+    }
     let (verdict, events) = state.resync.compared(number, same, &players);
     for event in events {
         match event {
@@ -277,6 +289,16 @@ pub unsafe fn sending(session: *mut c_void, number: u32) {
         state.rebased = number;
         *frame::total(session) = 0;
         log(&format!("co-op: the total starts again with frame {number}"));
+    }
+    // How often each copy has drawn a random number depends on things that do
+    // not matter, such as blinking. Seeding from the frame number just before
+    // the game draws one for its check keeps that out of the check, and out of
+    // every later frame.
+    if state.session == session as usize && state.reseeded != number && state.reseed_from.is_some_and(|from| number >= from) {
+        state.reseeded = number;
+        if let Some(world) = &state.world {
+            world.reseed(session, number.wrapping_mul(0x9E37_79B9));
+        }
     }
     if PERTURB.load(Relaxed) == KEEP {
         *frame::total(session) = (*frame::total(session)).wrapping_add(1);

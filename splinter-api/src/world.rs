@@ -344,6 +344,11 @@ impl World {
         }
     }
 
+    /// Seeds the random numbers the two copies share.
+    pub unsafe fn reseed(&self, session: *mut c_void, value: u32) {
+        (self.seed)(session.cast::<u8>().add(GENERATOR).cast(), value);
+    }
+
     /// A copy of the characters, to send.
     pub unsafe fn capture(&mut self, seed: u32) -> Vec<u32> {
         let characters = self.list();
@@ -387,6 +392,16 @@ impl World {
                 self.take_patrol(c.object, &record.more);
             }
             done += 1;
+        }
+        // Blinks and eye movements are timed at random for each character. Copies
+        // that have drawn differently have timed them differently, and would go
+        // on drawing in different frames, so both time them again.
+        for c in &characters {
+            for name in ["NextBlinkTime", "NextEyeTime"] {
+                if let Some(offset) = self.variable(c.object, name) {
+                    c.object.add(offset).cast::<f32>().write_unaligned(0.0);
+                }
+            }
         }
         // and both copies start the guards afresh from there
         for c in characters.iter().filter(|c| !c.player) {
