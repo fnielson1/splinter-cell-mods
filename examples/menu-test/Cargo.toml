@@ -1,0 +1,12 @@
+# An example of driving the menus from a mod. Not released.
+[package]
+name = "menu-test"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+splinter-api-sdk = { path = "../../splinter-api-sdk" }

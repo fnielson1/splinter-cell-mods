@@ -9,7 +9,9 @@
 //! Its own features that hook anything are the co-op fix (`coop`), co-op
 //! resyncing (`resync`) and remote control, each unless turned off.
 
+mod automation;
 mod coop;
+mod exports;
 mod draw;
 mod frame;
 mod hooks;
@@ -99,6 +101,12 @@ static TABLE: Table = Table {
     on_sight: sight::on_sight,
     add_shared_flag: shared::add_shared_flag,
     in_coop: coop::coop_running,
+    read_menu: exports::read_menu,
+    game_state: exports::game_state,
+    automate: exports::automate,
+    input_tap: exports::input_tap,
+    input_unfocused: input::input_unfocused,
+    coop_desync: exports::coop_desync,
 };
 
 /// # Safety
@@ -137,6 +145,10 @@ pub extern "system" fn InitializeASI() {
         if files.ini_int("coop", "resync", 1) != 0 {
             resync::start();
         }
+        // screens opened before this are not seen, and mods may want them
+        screen::hook();
+        // for mods and remote control to tell whether a mission is running
+        let _ = unsafe { coop::find_session() };
         remote::start(files.ini_int("remote", "enabled", 1) != 0);
     }
     // The game reads no window messages while it plays a video, so after a few

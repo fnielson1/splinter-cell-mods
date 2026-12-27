@@ -285,6 +285,37 @@ fn focused() -> bool {
 
 /// How many mods have asked to send input.
 static MODS: Mutex<usize> = Mutex::new(0);
+/// The mods' handles whose input is taken without the focus.
+static UNFOCUSED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// Whether a mod's input is to reach the game while its window has no focus, so
+/// that the game has to be told it has it.
+pub fn unfocused_wanted() -> bool {
+    !lock(&UNFOCUSED).is_empty()
+}
+
+/// Whether a source's input can be taken now.
+pub fn takes(source: usize) -> bool {
+    source == REMOTE || lock(&UNFOCUSED).contains(&source) || focused()
+}
+
+fn known(source: usize) -> bool {
+    (1..=*lock(&MODS)).contains(&source)
+}
+
+pub extern "system" fn input_unfocused(input: u32, on: u8) -> bool {
+    let source = input as usize;
+    if !known(source) {
+        return false;
+    }
+    crate::remote::hook_focus();
+    let mut unfocused = lock(&UNFOCUSED);
+    unfocused.retain(|&other| other != source);
+    if on != 0 {
+        unfocused.push(source);
+    }
+    true
+}
 
 /// Releases what mods hold once the window has lost the focus. On its own thread,
 /// because the game may draw no frames meanwhile.
@@ -293,7 +324,9 @@ fn watch_focus() {
         std::thread::sleep(Duration::from_millis(50));
         if !focused() {
             for source in 1..=*lock(&MODS) {
-                release(source);
+                if !takes(source) {
+                    release(source);
+                }
             }
         }
     }
@@ -315,9 +348,9 @@ pub extern "system" fn input_create() -> u32 {
 }
 
 /// The source a mod's handle stands for, if its input can be taken now.
-fn mods_source(input: u32) -> Option<usize> {
+pub fn mods_source(input: u32) -> Option<usize> {
     let source = input as usize;
-    ((1..=*lock(&MODS)).contains(&source) && focused()).then_some(source)
+    (known(source) && takes(source)).then_some(source)
 }
 
 pub extern "system" fn input_key(input: u32, scan_code: u32, down: u8) -> bool {
