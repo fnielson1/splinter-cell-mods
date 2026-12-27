@@ -68,6 +68,14 @@ pub fn in_coop() -> bool {
     })
 }
 
+/// The co-op session, or null outside co-op.
+pub fn session() -> *mut c_void {
+    if !in_coop() {
+        return std::ptr::null_mut();
+    }
+    unsafe { *(SESSION[1].load(Relaxed) as *const *mut c_void) }
+}
+
 /// The numbers of the frame the co-op game is about to run and of the one it is
 /// about to send, both counted from the start of a mission. Zeros outside co-op.
 pub fn frames() -> (u32, u32) {
