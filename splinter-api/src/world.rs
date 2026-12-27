@@ -37,7 +37,14 @@ const NAME_TEXT: usize = 0x0C;
 /// The words of a copy before its characters: how many in all, and the seed.
 pub const HEADER: usize = 2;
 /// The words for each character: name, three of place, turn, roll and health.
-pub const EACH: usize = 6;
+pub const EACH: usize = 6 + EXTRA;
+
+/// Experiment, shelved: where a patrol has got to. On the current goal: its target, the
+/// patrol, the place along the curve and the flags. On the controller: the
+/// patrol point's place and number.
+const GOAL: [usize; 6] = [0x3C, 0x40, 0x44, 0xB8, 0xC0, 0xC8];
+const PATROL: [usize; 4] = [0x9EC, 0x9F0, 0x9F4, 0xA00];
+const EXTRA: usize = 10;
 /// The longest copy taken.
 pub const MOST: usize = HEADER + 96 * EACH;
 
@@ -99,6 +106,7 @@ pub struct Record {
     /// Pitch, yaw and roll, of which 65536 make a turn.
     turn: [i32; 3],
     health: i32,
+    more: [u32; EXTRA],
 }
 
 impl Record {
@@ -106,7 +114,10 @@ impl Record {
         let [x, y, z] = self.place.map(f32::to_bits);
         let [pitch, yaw, roll] = self.turn.map(|v| v as u16 as u32);
         let health = self.health.clamp(i16::MIN.into(), i16::MAX.into()) as u16 as u32;
-        [self.name, x, y, z, pitch | yaw << 16, roll | health << 16]
+        let mut words = [0; EACH];
+        words[..6].copy_from_slice(&[self.name, x, y, z, pitch | yaw << 16, roll | health << 16]);
+        words[6..].copy_from_slice(&self.more);
+        words
     }
 
     fn read(words: &[u32]) -> Record {
@@ -115,6 +126,7 @@ impl Record {
             place: [words[1], words[2], words[3]].map(f32::from_bits),
             turn: [words[4] as u16, (words[4] >> 16) as u16, words[5] as u16].map(i32::from),
             health: (words[5] >> 16) as u16 as i16 as i32,
+            more: words[6..EACH].try_into().unwrap(),
         }
     }
 }
@@ -258,6 +270,80 @@ impl World {
         found
     }
 
+    /// The offset of the variable `name` in `object`.
+    unsafe fn variable(&self, object: *const u8, name: &'static str) -> Option<usize> {
+        static KNOWN: std::sync::Mutex<Vec<((usize, &str), Option<usize>)>> = std::sync::Mutex::new(Vec::new());
+        let key = (pointer(object, CLASS) as usize, name);
+        if let Some(known) = crate::lock(&KNOWN).iter().find(|k| k.0 == key) {
+            return known.1;
+        }
+        let mut found = None;
+        let mut class = pointer(object, CLASS);
+        while !class.is_null() && found.is_none() {
+            found = Self::items(self.objects).iter().copied().find(|&p| {
+                !p.is_null()
+                    && pointer(p, OUTER) == class
+                    && self.text(word(p, NAME)) == name.as_bytes()
+                    && self.text(word(pointer(p, CLASS), NAME)).ends_with(b"Property")
+            });
+            class = pointer(class, SUPER);
+        }
+        let found = found.map(|p| word(p, PROPERTY_OFFSET) as usize);
+        crate::lock(&KNOWN).push((key, found));
+        found
+    }
+
+    unsafe fn controller(&self, pawn: *const u8) -> Option<*mut u8> {
+        static NUMBER: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        let class = (*NUMBER.get_or_init(|| {
+            (0..Self::items(self.names).len() as u32).find(|&i| self.text(i) == b"Controller")
+        }))?;
+        let layout = self.layout?;
+        Self::items(self.objects)
+            .iter()
+            .copied()
+            .find(|&o| !o.is_null() && Self::is_a(o, class) && pointer(o, layout.pawn) == pawn)
+            .map(|o| o.cast_mut())
+    }
+
+    /// The guard's controller and current goal, if it has them.
+    unsafe fn goal(&self, pawn: *const u8) -> Option<(*mut u8, *mut u8)> {
+        let controller = self.controller(pawn)?;
+        let list = pointer(controller, self.variable(controller, "GoalList")?);
+        if list.is_null() {
+            return None;
+        }
+        let goal = pointer(list, self.variable(list, "pHead")?).cast_mut();
+        (!goal.is_null()).then_some((controller, goal))
+    }
+
+    unsafe fn patrol(&self, pawn: *const u8) -> [u32; EXTRA] {
+        let mut more = [0; EXTRA];
+        if let Some((controller, goal)) = self.goal(pawn) {
+            for (i, &at) in GOAL.iter().enumerate() {
+                more[i] = word(goal, at);
+            }
+            for (i, &at) in PATROL.iter().enumerate() {
+                more[GOAL.len() + i] = word(controller, at);
+            }
+        }
+        more
+    }
+
+    unsafe fn take_patrol(&self, pawn: *const u8, more: &[u32; EXTRA]) {
+        // a guard without a goal here or there is left alone
+        if let Some((controller, goal)) = self.goal(pawn) {
+            if more.iter().any(|&w| w != 0) {
+                for (i, &at) in GOAL.iter().enumerate() {
+                    goal.add(at).cast::<u32>().write_unaligned(more[i]);
+                }
+                for (i, &at) in PATROL.iter().enumerate() {
+                    controller.add(at).cast::<u32>().write_unaligned(more[GOAL.len() + i]);
+                }
+            }
+        }
+    }
+
     /// A copy of the characters, to send.
     pub unsafe fn capture(&mut self, seed: u32) -> Vec<u32> {
         let characters = self.list();
@@ -269,6 +355,7 @@ impl World {
                 place: c.object.add(layout.location).cast::<[f32; 3]>().read_unaligned(),
                 turn: c.object.add(layout.rotation).cast::<[i32; 3]>().read_unaligned(),
                 health: c.object.add(layout.health).cast::<i32>().read_unaligned(),
+                more: self.patrol(c.object),
             })
             .collect();
         copy_of(seed, &records)
@@ -296,7 +383,47 @@ impl World {
             (self.set_location)(c.object, &record.place, 1);
             (self.set_rotation)(c.object, &record.turn);
             c.object.add(layout.health).cast::<i32>().write_unaligned(record.health);
+            if !c.player {
+                self.take_patrol(c.object, &record.more);
+            }
             done += 1;
+        }
+        // and both copies start the guards afresh from there
+        for c in characters.iter().filter(|c| !c.player) {
+            let Some(controller) = self.controller(c.object) else { continue };
+            for name in ["Velocity", "Acceleration", "OldAcceleration"] {
+                if let Some(offset) = self.variable(c.object, name) {
+                    c.object.add(offset).cast::<[f32; 3]>().write_unaligned([0.0; 3]);
+                }
+            }
+            let facing = c.object.add(layout.rotation).cast::<[i32; 3]>().read_unaligned();
+            controller.add(layout.rotation).cast::<[i32; 3]>().write_unaligned(facing);
+            if let Some(offset) = self.variable(c.object, "DesiredRotation") {
+                c.object.add(offset).cast::<[i32; 3]>().write_unaligned(facing);
+            }
+            for (name, len) in [
+                ("StrictFocus", 3),
+                ("PrevStrictFocus", 3),
+                ("m_vTurningAnticipationFocusPoint", 3),
+                ("FocusTimer", 1),
+                ("FocusFrameCount", 1),
+                ("m_fTorsoRotation", 1),
+                ("EnvironmentCheckTimer", 1),
+            ] {
+                if let Some(offset) = self.variable(controller, name) {
+                    for i in 0..len {
+                        controller.add(offset + i * 4).cast::<u32>().write_unaligned(0);
+                    }
+                }
+            }
+            if let Some(holder) = self.variable(controller, "m_pTransitionController") {
+                let planner = pointer(controller, holder).cast_mut();
+                if !planner.is_null() {
+                    if let Some(old) = self.variable(planner, "m_vOldDestination") {
+                        planner.add(old).cast::<[f32; 3]>().write_unaligned([0.0; 3]);
+                    }
+                }
+            }
         }
         format!("{done} characters, {missing} not here")
     }
@@ -324,7 +451,7 @@ mod tests {
     }
 
     fn record(name: u32, x: f32) -> Record {
-        Record { name, place: [x, -2.5, 3.0], turn: [65535, 16384, 0], health: -5 }
+        Record { name, place: [x, -2.5, 3.0], turn: [65535, 16384, 0], health: -5, more: [0; EXTRA] }
     }
 
     #[test]
