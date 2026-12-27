@@ -7,6 +7,8 @@
 #
 # Commands: status, down <key>, up <key>, tap <key> [ms], move <dx> <dy> [ms],
 # wait <ms>, shot <file.png>. Held keys are released when this script ends.
+# status ends in "screens <menu screens, top one last, or none> coop frame <n>",
+# the frame being 0 outside a co-op mission.
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Position = 0)][int]$Id,

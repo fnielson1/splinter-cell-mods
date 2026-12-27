@@ -147,6 +147,9 @@ pub fn start(enabled: bool) {
         return;
     }
     input::install();
+    crate::screen::hook();
+    // for `status` to tell whether a mission is running
+    let _ = unsafe { crate::coop::find_session() };
     unsafe {
         let d = hooks::create_api("user32.dll", "GetForegroundWindow", foreground_window as *const (), &FOREGROUND);
         let e = hooks::create_api("user32.dll", "GetFocus", focus_window as *const (), &FOCUS);
@@ -248,9 +251,11 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
 fn status() -> String {
     let (width, height) = draw::size();
     format!(
-        "pid {} size {width}x{height} mouse movements read {}",
+        "pid {} size {width}x{height} mouse movements read {} screens {} coop frame {}",
         std::process::id(),
-        input::movements_read()
+        input::movements_read(),
+        crate::screen::open(),
+        crate::coop::frames().0
     )
 }
 
