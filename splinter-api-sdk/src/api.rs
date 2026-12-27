@@ -84,6 +84,14 @@ pub struct Input {
 }
 
 impl Input {
+    pub(crate) fn api(&self) -> SplinterApi {
+        self.api
+    }
+
+    pub(crate) fn id(&self) -> u32 {
+        self.id
+    }
+
     /// `scan_code` is a DirectInput one (`DIK_*`): W is 0x11, E 0x12, Space 0x39,
     /// left Ctrl 0x1D.
     pub fn key(&self, scan_code: u8, down: bool) -> bool {
@@ -184,8 +192,13 @@ impl SplinterApi {
         unsafe { ((*self.0).add_slider)(label.as_ptr(), label.len(), get, set) }
     }
 
+    /// The table, of which only what `has` says is there may be called.
+    pub(crate) fn table(&self) -> *const Table {
+        self.0
+    }
+
     /// Whether the installed interface is at least `MAJOR.minor`.
-    fn has(self, minor: u32) -> bool {
+    pub(crate) fn has(self, minor: u32) -> bool {
         unsafe { (*self.0).minor >= minor }
     }
 
@@ -272,6 +285,28 @@ mod tests {
         let api = unsafe { ask(version_1_1, 0) }.expect("1.1 serves it");
         assert!(api.input().is_none());
         assert!(!api.on_sight(unseen));
+    }
+
+    unsafe extern "system" fn version_1_4(
+        _: u32,
+        _: u32,
+        installed_major: *mut u32,
+        installed_minor: *mut u32,
+    ) -> *const Table {
+        *installed_major = 1;
+        *installed_minor = 4;
+        let table = Box::leak(Box::new(MaybeUninit::<Table>::zeroed())).as_mut_ptr().cast::<u8>();
+        table.add(offset_of!(Table, major)).cast::<u32>().write(1);
+        table.add(offset_of!(Table, minor)).cast::<u32>().write(4);
+        table.cast_const().cast()
+    }
+
+    #[test]
+    fn menus_cannot_be_driven_on_1_4() {
+        let api = unsafe { ask(version_1_4, 4) }.expect("1.4 serves it");
+        assert!(api.menu().is_none() && api.game_state().is_none());
+        assert!(!api.wait_for(crate::Until::Mission, std::time::Duration::ZERO, |_| panic!("never told")));
+        assert!(!api.screenshot("x.bmp", |_| panic!("never told")));
     }
 
     #[test]

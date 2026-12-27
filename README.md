@@ -17,7 +17,7 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.1 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.5 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
@@ -56,6 +56,7 @@ SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
     ip-overlay        the IP overlay (an .asi plugin)
     menu-mouse        the menu mouse mod (an .asi plugin)
     cheats            the cheats (an .asi plugin)
+    examples          mods that only show how, and are not released
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 
 Every mod is an `.asi` plugin in the game's `scripts` folder. A new mod needs its
@@ -68,10 +69,27 @@ A mod does not hook the game itself. It depends on `splinter-api-sdk`, calls
 `load` in `InitializeASI` with the oldest interface minor version that serves it,
 and registers what it wants: text panels, frames,
 keyboard capture, network traffic, map changes, what cameras, turrets and lasers see,
-menu mouse movement, or settings.
+menu mouse movement, settings, or the menus themselves: what is on them, and
+waiting and clicking.
 See `menu-mouse/src/lib.rs` for a small example. `add_checkbox` and `add_button`
 were added in 1.1 and return false on an older SplinterAPI. The interface may
 still change.
+
+**Mods get everything SplinterAPI can do.** A capability goes into the mod
+interface first, with its logic in SplinterAPI. Access from outside the game, such
+as remote control and the PowerShell tools, is an extra on top of it.
+
+Since 1.5 a mod can drive the menus, for example to test itself in the game:
+
+```rust
+let input = api.input()?;
+input.unfocused(true); // the game may be behind other windows
+input.click(&Find::text("COOP"), Duration::from_secs(30), |outcome| { /* next */ });
+```
+
+`examples/menu-test` takes a copy into the co-op lobby this way. `api.menu()`
+reads what is on screen, `api.wait_for` waits for a control, screen or mission,
+and `api.screenshot` saves what is drawn.
 
 Settings appear under Settings > Controls in the order they are added:
 

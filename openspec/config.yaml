@@ -1,5 +1,10 @@
 schema: spec-driven
 
+context: |
+  SplinterAPI is an API for mods first. Every capability must be usable by a mod through the mod interface
+  (splinter-api-sdk) with nothing outside the game. Access from outside, such as remote control and PowerShell,
+  is always an extra on top: design the mod interface first, and put no logic only in PowerShell.
+
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.

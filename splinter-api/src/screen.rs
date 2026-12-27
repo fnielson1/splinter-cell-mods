@@ -155,18 +155,27 @@ fn type_of(id: u32, name: &str) -> Option<Type> {
     }
 }
 
-#[derive(Debug)]
-struct Control {
-    screen: &'static str,
-    kind: &'static str,
-    text: String,
+#[derive(Clone, Debug, Default)]
+pub struct Control {
+    pub screen: &'static str,
+    pub kind: &'static str,
+    pub text: String,
     /// What a list row is set to.
-    value: String,
-    name: String,
-    focused: bool,
-    enabled: bool,
-    x: u32,
-    y: u32,
+    pub value: String,
+    pub name: String,
+    pub focused: bool,
+    pub enabled: bool,
+    pub x: u32,
+    pub y: u32,
+}
+
+/// What the menus show: the screens, and the controls of the screen on top of
+/// each window.
+#[derive(Debug, Default)]
+pub struct Tree {
+    pub screens: Vec<&'static str>,
+    pub controls: Vec<Control>,
+    pub coop_frame: u32,
 }
 
 /// A string object of the game's: its characters, or their address, at +4, how
@@ -307,38 +316,42 @@ fn names_in(bytes: &[u8]) -> HashMap<u32, String> {
         .collect()
 }
 
-/// The screens, the co-op frame and the controls of the screen on top of each
-/// window, as one line of JSON.
-pub fn tree(coop_frame: u32) -> String {
+pub fn read() -> Tree {
     static TYPES: Mutex<Option<HashMap<u32, Type>>> = Mutex::new(None);
     let read = |at: usize| unsafe { menu::probe(at) };
     let windows = lock(&WINDOWS).clone();
     let mut types = lock(&TYPES);
     let types = types.get_or_insert_with(HashMap::new);
-    let mut screens = Vec::new();
-    let mut found = Vec::new();
+    let mut tree = Tree { coop_frame: crate::coop::frames().0, ..Tree::default() };
     let mut seen = HashSet::new();
     for window in windows {
         let open = pages(window, &read);
-        screens.extend(open.iter().map(|&(name, _)| quoted(name)));
+        tree.screens.extend(open.iter().map(|&(name, _)| name));
         if let Some(&(name, page)) = open.last() {
             if seen.insert(page) {
-                found.extend(controls(page, name, program_names(), types, &read));
+                tree.controls.extend(controls(page, name, program_names(), types, &read));
             }
         }
     }
-    let controls: Vec<String> = found
-        .iter()
-        .map(|c| {
-            format!(
-                r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"x":{},"y":{}}}"#,
-                quoted(c.screen), c.kind, quoted(&c.text), quoted(&c.value), quoted(&c.name), c.focused, c.enabled, c.x, c.y
-            )
-        })
-        .collect();
+    tree
+}
+
+pub fn json(c: &Control) -> String {
     format!(
-        r#"{{"screens":[{}],"coopFrame":{coop_frame},"controls":[{}]}}"#,
+        r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"x":{},"y":{}}}"#,
+        quoted(c.screen), c.kind, quoted(&c.text), quoted(&c.value), quoted(&c.name), c.focused, c.enabled, c.x, c.y
+    )
+}
+
+/// The screens, the co-op frame and the controls, as one line of JSON.
+pub fn tree() -> String {
+    let tree = read();
+    let screens: Vec<String> = tree.screens.iter().map(|s| quoted(s)).collect();
+    let controls: Vec<String> = tree.controls.iter().map(json).collect();
+    format!(
+        r#"{{"screens":[{}],"coopFrame":{},"controls":[{}]}}"#,
         screens.join(","),
+        tree.coop_frame,
         controls.join(",")
     )
 }

@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 4;
+pub const MINOR: u32 = 5;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -79,6 +79,88 @@ pub type CheckboxSetFn = extern "system" fn(checked: u8);
 /// A button was pressed.
 pub type ButtonFn = extern "system" fn();
 
+/// UTF-16, not terminated. A null `ptr` is no text.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Text {
+    pub ptr: *const u16,
+    pub len: usize,
+}
+
+/// Which control is meant; a field without text matches anything.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Query {
+    pub text: Text,
+    pub name: Text,
+    /// "button", "label", "item", "checkbox" or "slider".
+    pub kind: Text,
+    pub screen: Text,
+    pub value: Text,
+}
+
+/// A control on a menu screen. Its texts are only valid during the call that
+/// gives it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Control {
+    pub screen: Text,
+    pub kind: Text,
+    pub text: Text,
+    /// What a list row is set to.
+    pub value: Text,
+    pub name: Text,
+    pub focused: u8,
+    pub enabled: u8,
+    /// On the menus' 640x480 page.
+    pub x: u32,
+    pub y: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GameState {
+    /// The back buffer's size.
+    pub width: u32,
+    pub height: u32,
+    /// The menu cursor, on the 640x480 page.
+    pub cursor_x: u32,
+    pub cursor_y: u32,
+    /// The co-op frame of a running mission, or 0.
+    pub coop_frame: u32,
+    /// How many mouse movements sent through SplinterAPI the game has read.
+    pub movements_read: u32,
+}
+
+/// What to wait for or do, for `automate`.
+pub const CLICK: u32 = 0;
+pub const WAIT_CONTROL: u32 = 1;
+/// The screen named by the query's `screen`.
+pub const WAIT_SCREEN: u32 = 2;
+pub const WAIT_NO_SCREEN: u32 = 3;
+pub const WAIT_MISSION: u32 = 4;
+pub const WAIT_NO_MISSION: u32 = 5;
+/// Saves a screenshot to the path in the query's `value`.
+pub const SCREENSHOT: u32 = 6;
+
+/// A differences to force on a co-op game, for `coop_desync`.
+pub const DESYNC_STOP: u32 = 0;
+pub const DESYNC_TOTAL: u32 = 1;
+pub const DESYNC_GUARD: u32 = 2;
+pub const DESYNC_KEEP: u32 = 3;
+
+/// Gets an open screen's name, then each control.
+pub type ScreenFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, name: *const Text);
+pub type ControlFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, control: *const Control);
+/// The outcome of `automate`, once, on the render thread. `message` says why it
+/// failed; `control` is the one found, or null.
+pub type DoneFn = unsafe extern "system" fn(
+    context: *mut std::ffi::c_void,
+    ok: u8,
+    message: *const Text,
+    control: *const Control,
+);
+
 /// The table `SplinterAPI_Get` returns. Functions that register something return
 /// false, or 0 for a handle, when the feature is unavailable in this game.
 #[repr(C)]
@@ -114,6 +196,23 @@ pub struct Table {
     // added in 1.4
     pub add_shared_flag: extern "system" fn(want: CheckboxGetFn, apply: SharedFn) -> bool,
     pub in_coop: extern "system" fn() -> u8,
+    // added in 1.5
+    pub read_menu:
+        unsafe extern "system" fn(screen: ScreenFn, control: ControlFn, context: *mut std::ffi::c_void),
+    pub game_state: unsafe extern "system" fn(state: *mut GameState),
+    /// Returns false, never calling `done`, when the job cannot be started.
+    pub automate: unsafe extern "system" fn(
+        input: u32,
+        goal: u32,
+        query: *const Query,
+        timeout_ms: u32,
+        done: DoneFn,
+        context: *mut std::ffi::c_void,
+    ) -> bool,
+    /// Presses a key or button and releases it `ms` later. Jobs run in order.
+    pub input_tap: extern "system" fn(input: u32, code: u32, button: u8, ms: u32) -> bool,
+    pub input_unfocused: extern "system" fn(input: u32, on: u8) -> bool,
+    pub coop_desync: extern "system" fn(kind: u32) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

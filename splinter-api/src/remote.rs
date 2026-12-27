@@ -5,6 +5,9 @@
 //! The input is given to the game from inside (see `input`), so it also reaches a
 //! copy whose window does not have focus.
 
+use crate::automation::{self, Goal, Query};
+use std::sync::mpsc::sync_channel;
+use std::sync::Once;
 use crate::input::{self, Key, REMOTE};
 use crate::{draw, hooks, log};
 use splinter_api_sdk::wide;
@@ -31,6 +34,7 @@ enum Command {
     Wait(u64),
     Shot(String),
     Desync(String),
+    Job(Goal, u64),
 }
 
 fn key(name: &str) -> Option<Key> {
@@ -67,11 +71,47 @@ fn key(name: &str) -> Option<Key> {
 
 /// The longest one command may take.
 const LONGEST: u64 = 30_000;
+const LONGEST_JOB: u64 = 600_000;
+
+/// `click` or `waitfor`, a time limit, then fields such as `text=CREATE GAME`.
+fn parse_job(verb: &str, fields: &str) -> Result<Command, String> {
+    let (command, time) = verb.split_once(' ').unwrap_or((verb, ""));
+    let ms = time.trim().parse::<u64>().ok().filter(|&ms| ms <= LONGEST_JOB);
+    let ms = ms.ok_or_else(|| format!("'{time}' is not a time up to {LONGEST_JOB} ms"))?;
+    let mut query = Query::default();
+    let mut state = None;
+    for field in fields.split('\t').filter(|field| !field.is_empty()) {
+        let (key, value) = field.split_once('=').ok_or_else(|| format!("'{field}' is not key=value"))?;
+        let value = value.to_string();
+        match key {
+            "text" => query.text = Some(value),
+            "name" => query.name = Some(value),
+            "type" => query.kind = Some(value),
+            "screen" => query.screen = Some(value),
+            "value" => query.value = Some(value),
+            "open" => state = Some(Goal::Screen(value)),
+            "closed" => state = Some(Goal::NoScreen(value)),
+            "mission" => state = Some(if value == "1" { Goal::Mission } else { Goal::NoMission }),
+            _ => return Err(format!("unknown field '{key}'")),
+        }
+    }
+    let described = query != Query::default();
+    match (command, state) {
+        ("click", None) if described => Ok(Command::Job(Goal::Click(query), ms)),
+        ("waitfor", None) if described => Ok(Command::Job(Goal::Control(query), ms)),
+        ("waitfor", Some(state)) if !described => Ok(Command::Job(state, ms)),
+        _ => Err("say one thing to click or wait for".into()),
+    }
+}
 
 fn parse(line: &str) -> Result<Command, String> {
     let line = line.trim();
     let (verb, rest) = line.split_once(' ').unwrap_or((line, ""));
     let rest = rest.trim();
+    // words may hold spaces, so these are split at tabs
+    if let Some((verb, fields)) = line.split_once('\t') {
+        return parse_job(verb.trim(), fields);
+    }
     // a path may hold spaces
     if verb == "shot" {
         return (!rest.is_empty()).then(|| Command::Shot(rest.into())).ok_or_else(|| "shot needs a path".into());
@@ -109,7 +149,7 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 /// While a program is connected the game is told its window has the focus,
 /// because the mouse is ignored without it.
 unsafe fn window_query(original: &AtomicUsize) -> usize {
-    if CONNECTED.load(Relaxed) {
+    if CONNECTED.load(Relaxed) || input::unfocused_wanted() {
         return draw::window();
     }
     let f: WindowQuery = std::mem::transmute(original.load(Relaxed));
@@ -126,6 +166,19 @@ unsafe extern "system" fn focus_window() -> usize {
 
 unsafe extern "system" fn active_window() -> usize {
     window_query(&ACTIVE)
+}
+
+/// Lets the game be told its window has the focus, once.
+pub fn hook_focus() {
+    static HOOKED: Once = Once::new();
+    HOOKED.call_once(|| unsafe {
+        let d = hooks::create_api("user32.dll", "GetForegroundWindow", foreground_window as *const (), &FOREGROUND);
+        let e = hooks::create_api("user32.dll", "GetFocus", focus_window as *const (), &FOCUS);
+        let f = hooks::create_api("user32.dll", "GetActiveWindow", active_window as *const (), &ACTIVE);
+        if !(d && e && f && hooks::enable()) {
+            log("the mouse will not work without focus");
+        }
+    });
 }
 
 /// Turns remote control on unless the settings file says not to.
@@ -151,17 +204,7 @@ pub fn start(enabled: bool) {
         return;
     }
     input::install();
-    crate::screen::hook();
-    // for `status` to tell whether a mission is running
-    let _ = unsafe { crate::coop::find_session() };
-    unsafe {
-        let d = hooks::create_api("user32.dll", "GetForegroundWindow", foreground_window as *const (), &FOREGROUND);
-        let e = hooks::create_api("user32.dll", "GetFocus", focus_window as *const (), &FOCUS);
-        let f = hooks::create_api("user32.dll", "GetActiveWindow", active_window as *const (), &ACTIVE);
-        if !(d && e && f && hooks::enable()) {
-            log("remote control: the mouse will not work without focus");
-        }
-    }
+    hook_focus();
     log(&format!("remote control is on: {name}"));
     let pipe = pipe as usize;
     std::thread::spawn(move || serve(pipe as *mut c_void));
@@ -228,7 +271,19 @@ fn pause(ms: u64, file: &std::fs::File) -> Result<(), String> {
 fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
     match command {
         Command::Status => return Ok(status()),
-        Command::Tree => return Ok(crate::screen::tree(crate::coop::frames().0)),
+        Command::Tree => return Ok(crate::screen::tree()),
+        Command::Job(goal, ms) => {
+            let (done, wait) = sync_channel(1);
+            automation::submit(REMOTE, goal, ms, move |outcome| {
+                let _ = done.send(outcome);
+            });
+            let outcome = wait.recv().map_err(|_| "the job was dropped".to_string())?;
+            // a reply is one line
+            return match outcome {
+                Ok(control) => Ok(control.as_ref().map(crate::screen::json).unwrap_or_default()),
+                Err(message) => Err(message.replace('\n', "\u{1f}")),
+            };
+        }
         Command::Down(key) => input::set(REMOTE, key, true),
         Command::Up(key) => input::set(REMOTE, key, false),
         Command::Tap(key, ms) => {
@@ -282,6 +337,15 @@ mod tests {
         assert_eq!(key("mouse1"), Some(Key::Button(0)));
         assert_eq!(key("mouse9"), None);
         assert_eq!(key("f13"), None);
+    }
+
+    #[test]
+    fn jobs_are_read_with_their_spaces() {
+        let query = Query { text: Some("CREATE GAME".into()), kind: Some("button".into()), ..Query::default() };
+        assert_eq!(parse("click 5000\ttext=CREATE GAME\ttype=button\r\n"), Ok(Command::Job(Goal::Click(query), 5000)));
+        assert_eq!(parse("waitfor 100\tmission=1"), Ok(Command::Job(Goal::Mission, 100)));
+        assert!(parse("click 100\topen=P_MenuSolo").is_err());
+        assert!(parse("waitfor 100\tcolour=red").unwrap_err().contains("colour"));
     }
 
     #[test]

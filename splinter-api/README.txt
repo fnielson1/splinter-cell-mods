@@ -35,7 +35,7 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
-For the Steam version of the game. Provides interface 1.4.
+For the Steam version of the game. Provides interface 1.5.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -60,6 +60,10 @@ Mods can send keyboard and mouse input to the game through SplinterAPI, only
 while its window has the focus and not in Versus. Install only mods you trust,
 as with any mod. Turning the camera and aiming need the Widescreen Fix.
 
+From 1.10.0 mods can also read what is on the menu screens, wait for it, click
+it and take screenshots, also while the game is behind other windows if the mod
+asks for that. None of this needs remote control.
+
 Remote control, on unless you turn it off: lets a program on this PC send
 keyboard and mouse input to the game and take screenshots. Co-op and single
 player only. Turning the camera needs the Widescreen Fix. Any program running as
@@ -70,8 +74,8 @@ System\scripts\SplinterAPI.ini with these two lines and restart the game:
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 
-Menus can also be driven by what is on them, from PowerShell, with
-tools\GameDriver.psm1 in the source. A step waits for its control, and says
+As an extra, a program outside the game can drive the menus the way mods can,
+from PowerShell with tools\GameDriver.psm1 in the source. A step waits for its control, and says
 what was on screen when it does not appear:
   Import-Module .\tools\GameDriver.psm1
   $game = Connect-Game -Id (Get-Process splintercell3)[0].Id
