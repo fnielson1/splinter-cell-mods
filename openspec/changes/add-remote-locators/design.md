@@ -62,4 +62,7 @@ Ubisoft's Magma UI in 640x480 pages. What is known:
 - Button text is at widget + 0x28, label text at + 0x38. A list's rows are 0x3C apart from + 0x6C, the selected one at
   + 0xA8; a two-column row keeps label and value in cells at row + 0x24.
 - A screen on its way in has its controls at 0,0, which is not usable.
-
+- A closed drop-down's list entry has 0 at + 0x18; its rows are left out. Sliders and checkboxes are placed by their
+  last keyframe; a label's top is at widget + 0x18, after its right edge.
+- Not handled: a control scrolled out of a list or page is still listed, where it would be drawn. Clicking one below the
+  screen fails; a row below a short list box can be clicked past. Choose it with the arrow keys instead.

@@ -11,18 +11,18 @@
 
 - [x] 2.1 Read a screen's controls (type, text, name, focused, enabled, place) with guarded reads; verify with unit
   tests over made-up memory, including unreadable addresses
-- [ ] 2.2 Add the `tree` command and document it in `tools/remote.ps1`; verify its JSON parses in PowerShell at the main
+- [x] 2.2 Add the `tree` command and document it in `tools/remote.ps1`; verify its JSON parses in PowerShell at the main
   menu, with no menu, and with a message box open
 
 ## 3. The PowerShell tools
 
 - [x] 3.1 Write `tools/GameDriver.psm1` with connect, tree, find, wait, click and key commands and their time limits;
   verify matching, ambiguity and failure messages with a script that runs against saved `tree` replies
-- [ ] 3.2 Document it in the splinter-api README with an example; verify the example runs as written
+- [x] 3.2 Document it in the splinter-api README with an example; verify the example runs as written
 
 ## 4. Use it
 
 - [x] 4.1 Write `tools/start-coop.ps1`, which brings two copies into a co-op mission with no fixed waits; verify it
   succeeds 5 times in a row
-- [ ] 4.2 Run the unit tests and `build.ps1`, bump the version, and check `tools/remote.ps1` commands and the settings
+- [x] 4.2 Run the unit tests and `build.ps1`, bump the version, and check `tools/remote.ps1` commands and the settings
   menu still work

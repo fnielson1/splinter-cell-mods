@@ -102,6 +102,11 @@ pub fn open() -> String {
 const ENTRIES: (usize, usize) = (0x08, 0x0C);
 const ENTRY_ID: usize = 0x04;
 const ENTRY_WIDGET: usize = 0x08;
+/// The keyframes of one that slides in, and, in a list's, whether it is shown: the
+/// rows of a closed drop-down are not.
+const ENTRY_TRACK: usize = 0x0C;
+const ENTRY_SHOWN: usize = 0x18;
+const KEYFRAMES: (usize, usize) = (0x04, 0x08);
 /// In a control that can take the focus: whether it has it and can be used.
 const ENTRY_FLAGS: usize = 0x4C;
 const FOCUSED: u32 = 8;
@@ -114,7 +119,7 @@ const SELECTED_ROW: usize = 0xA8;
 /// A row of two columns keeps them apart from the row: its label and its value.
 const CELLS: usize = 0x24;
 const CELL_VALUE: usize = 0x20;
-/// Left and top, two bytes each.
+/// Left and top, two bytes each. A label's are left, right, top and bottom.
 const BUTTON_PLACE: usize = 0x10;
 const PLACE: usize = 0x14;
 const ROW_HEIGHT: u32 = 19;
@@ -179,6 +184,19 @@ fn string(at: usize, read: Read) -> String {
     text().unwrap_or_default()
 }
 
+/// Where a widget that slides in comes to rest: the point of its last keyframe.
+fn rest(entry: usize, read: Read) -> Option<(u32, u32)> {
+    let track = read(entry + ENTRY_TRACK).filter(|&track| track != 0)? as usize;
+    let (begin, end) = (read(track + KEYFRAMES.0)? as usize, read(track + KEYFRAMES.1)? as usize);
+    let count = end.checked_sub(begin)? / 4;
+    if !(1..=8).contains(&count) {
+        return None;
+    }
+    let frame = read(begin + (count - 1) * 4)? as usize;
+    let point = read(read(frame + 4)? as usize + 8)?;
+    Some((point & 0xFFFF, point >> 16))
+}
+
 /// The widget's table of methods tells its type. `types` holds those seen on
 /// controls whose names say what they are.
 fn controls(
@@ -215,9 +233,16 @@ fn controls(
         };
         match kind {
             Type::Button => add(&mut out, "button", string(widget + BUTTON_TEXT, read), focused, place(BUTTON_PLACE)),
-            Type::Label => add(&mut out, "label", string(widget + LABEL_TEXT, read), false, place(PLACE)),
-            Type::Checkbox => add(&mut out, "checkbox", String::new(), focused, place(PLACE)),
-            Type::Slider => add(&mut out, "slider", String::new(), focused, place(PLACE)),
+            Type::Label => {
+                let at = (place(PLACE).0, place(PLACE + 4).0);
+                add(&mut out, "label", string(widget + LABEL_TEXT, read), false, at);
+            }
+            Type::Checkbox | Type::Slider => {
+                let at = rest(entry, read).unwrap_or_else(|| place(PLACE));
+                let kind = if kind == Type::Slider { "slider" } else { "checkbox" };
+                add(&mut out, kind, String::new(), focused, at);
+            }
+            Type::List if read(entry + ENTRY_SHOWN) == Some(0) => {}
             Type::List => {
                 let (x, y) = place(PLACE);
                 let (begin, end, size) = ROWS;
@@ -365,7 +390,7 @@ mod tests {
     fn controls_are_read_with_their_types_texts_and_focus() {
         let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x208), (0x200, 0x1000), (0x204, 0x2000)]);
         // a list with two rows, the second selected, and a button
-        m.extend([(0x1004, MAIN_LIST), (0x1008, 0x3000), (0x104C, 0xB), (0x3000, 0xAA)]);
+        m.extend([(0x1004, MAIN_LIST), (0x1008, 0x3000), (0x1018, 1), (0x104C, 0xB), (0x3000, 0xAA)]);
         m.extend([(0x3014, 0x00E1_0123), (0x306C, 0x5000), (0x3070, 0x5078), (0x30A8, 1)]);
         m.extend([(0x2004, page::crc32("B_Join")), (0x2008, 0x4000), (0x204C, 0), (0x4000, 0xBB), (0x4010, 0x00F0_003C)]);
         put(&mut m, 0x5000, 0x6000, "SOLO");
@@ -378,6 +403,32 @@ mod tests {
             told,
             [("item", "SOLO", false, true, 291, 225), ("item", "COOP", true, true, 291, 244), ("button", "JOIN", false, false, 60, 240)]
         );
+    }
+
+    #[test]
+    fn a_closed_drop_down_has_no_rows_and_a_slider_is_where_it_slides_to() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x208), (0x200, 0x1000), (0x204, 0x2000)]);
+        m.extend([(0x1004, MAIN_LIST), (0x1008, 0x3000), (0x1018, 0), (0x3000, 0xAA)]);
+        m.extend([(0x306C, 0x5000), (0x3070, 0x503C)]);
+        put(&mut m, 0x5000, 0x6000, "640 X 480");
+        m.extend([(0x2004, page::crc32("S_contrast")), (0x2008, 0x4000), (0x200C, 0x7000), (0x204C, 2), (0x4000, 0xBB)]);
+        // two keyframes, the second where it stays
+        m.extend([(0x7004, 0x7100), (0x7008, 0x7108), (0x7104, 0x7200), (0x7204, 0x7300), (0x7308, 0x010E_0050)]);
+        let names = names_in(b"S_contrast\0");
+        let found = controls(0x100, "P_DisplaySettings", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let told: Vec<_> = found.iter().map(|c| (c.kind, c.x, c.y)).collect();
+        assert_eq!(told, [("slider", 80, 270)]);
+    }
+
+    #[test]
+    fn a_labels_top_comes_after_its_right_edge() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x204), (0x200, 0x1000)]);
+        m.extend([(0x1004, page::crc32("L_Title")), (0x1008, 0x3000), (0x3000, 0xAA)]);
+        m.extend([(0x3014, 0x0143_0037), (0x3018, 0x0038_0028)]);
+        put(&mut m, 0x3038, 0x6000, "SETTINGS");
+        let names = names_in(b"L_Title\0");
+        let found = controls(0x100, "P_DisplaySettings", &names, &mut HashMap::new(), &|at| m.get(&at).copied());
+        assert_eq!((found[0].text.as_str(), found[0].x, found[0].y), ("SETTINGS", 55, 40));
     }
 
     #[test]

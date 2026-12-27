@@ -64,6 +64,8 @@ what was on screen when it does not appear:
   $game | Invoke-GameClick -Text LAN
   Get-GameTree $game | Select-Object -ExpandProperty controls
 tools\start-coop.ps1 takes two copies on one PC into a co-op mission.
+A control scrolled out of sight is still listed, so scroll to it with the
+arrow keys before clicking it.
 
 Uninstall (only once no mod needs it) by deleting these from the game folder:
   System\d3d9.dll
