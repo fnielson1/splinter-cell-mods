@@ -107,6 +107,19 @@ function Invoke-GameClick {
     }
 }
 
+# Waits for the control, scrolls until it is in view and returns it.
+function Show-GameControl {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, ValueFromPipeline)]$Game, [string]$Text, [string]$Name, [string]$Type, [string]$Screen,
+        [string]$Value, [int]$Seconds = 30
+    )
+    process {
+        $query = Format-GameQuery $Text $Name $Type $Screen $Value
+        Send-GameCommand $Game "scrollto $($Seconds * 1000)`t$query" | ConvertFrom-Json
+    }
+}
+
 # Waits for a screen to be open or gone, or for a co-op mission to run or end.
 function Wait-GameState {
     [CmdletBinding()]
@@ -128,4 +141,4 @@ function Wait-GameState {
 }
 
 Export-ModuleMember -Function Connect-Game, Disconnect-Game, Send-GameCommand, Send-GameKey, Get-GameTree,
-    Find-GameControl, Wait-GameControl, Invoke-GameClick, Wait-GameState
+    Find-GameControl, Wait-GameControl, Show-GameControl, Invoke-GameClick, Wait-GameState

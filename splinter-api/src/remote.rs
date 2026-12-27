@@ -98,6 +98,7 @@ fn parse_job(verb: &str, fields: &str) -> Result<Command, String> {
     let described = query != Query::default();
     match (command, state) {
         ("click", None) if described => Ok(Command::Job(Goal::Click(query), ms)),
+        ("scrollto", None) if described => Ok(Command::Job(Goal::ScrollTo(query), ms)),
         ("waitfor", None) if described => Ok(Command::Job(Goal::Control(query), ms)),
         ("waitfor", Some(state)) if !described => Ok(Command::Job(state, ms)),
         _ => Err("say one thing to click or wait for".into()),

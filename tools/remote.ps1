@@ -8,7 +8,7 @@
 # Commands: status, tree (the screen as JSON, sliders with value, min and max; see GameDriver.psm1), down <key>, up <key>, tap <key> [ms],
 # move <dx> <dy> [ms], wait <ms>, shot <file.png>, and to test resyncing in co-op desync total|guard|keep|stop.
 # Held keys are released when this script ends.
-# click and waitfor, which take tab-separated fields, are sent by GameDriver.psm1.
+# click, scrollto and waitfor, which take tab-separated fields, are sent by GameDriver.psm1.
 # status ends in "screens <menu screens, top one last, or none> coop frame <n>",
 # the frame being 0 outside a co-op mission.
 [CmdletBinding(PositionalBinding = $false)]

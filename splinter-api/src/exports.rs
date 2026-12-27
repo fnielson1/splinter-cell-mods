@@ -29,6 +29,7 @@ fn lend<R>(control: &Control, with: impl FnOnce(&sdk::Control) -> R) -> R {
         y: control.y,
         min: control.range.map_or(0, |r| r.0),
         max: control.range.map_or(0, |r| r.1),
+        in_view: control.scroll.is_none() as u8,
     })
 }
 
@@ -85,6 +86,7 @@ fn goal(kind: u32, query: Query) -> Option<Goal> {
     let described = query != Query::default();
     match kind {
         sdk::CLICK if described => Some(Goal::Click(query)),
+        sdk::SCROLL_TO if described => Some(Goal::ScrollTo(query)),
         sdk::WAIT_CONTROL if described => Some(Goal::Control(query)),
         sdk::WAIT_SCREEN => query.screen.map(Goal::Screen),
         sdk::WAIT_NO_SCREEN => query.screen.map(Goal::NoScreen),
@@ -111,10 +113,10 @@ pub unsafe extern "system" fn automate(
         value: read(q.value),
     });
     let Some(goal) = goal(kind, query) else { return false };
-    // only a click needs input, and it is refused when it comes to press
+    // only these need input, and it is refused when it comes to use it
     let source = match input::mods_source(handle) {
         Some(source) => source,
-        None if kind == sdk::CLICK => return false,
+        None if kind == sdk::CLICK || kind == sdk::SCROLL_TO => return false,
         None => handle as usize,
     };
     let context = Context(context);

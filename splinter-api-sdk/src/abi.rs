@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 6;
+pub const MINOR: u32 = 7;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -120,6 +120,9 @@ pub struct Control {
     /// A slider's lowest and highest value. Both 0 for other controls.
     pub min: i32,
     pub max: i32,
+    // added in 1.7
+    /// 0 when it is scrolled out of view, and then x and y are 0.
+    pub in_view: u8,
 }
 
 #[repr(C)]
@@ -147,6 +150,8 @@ pub const WAIT_MISSION: u32 = 4;
 pub const WAIT_NO_MISSION: u32 = 5;
 /// Saves a screenshot to the path in the query's `value`.
 pub const SCREENSHOT: u32 = 6;
+/// Scrolls until the control is in view. Added in 1.7.
+pub const SCROLL_TO: u32 = 7;
 
 /// A differences to force on a co-op game, for `coop_desync`.
 pub const DESYNC_STOP: u32 = 0;
