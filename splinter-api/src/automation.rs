@@ -55,6 +55,8 @@ impl Query {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Goal {
     Click(Query),
+    /// Scrolls until the control is in view.
+    ScrollTo(Query),
     Control(Query),
     Screen(String),
     NoScreen(String),
@@ -71,6 +73,8 @@ pub trait Game {
     fn move_mouse(&mut self, x: i32, y: i32);
     /// False when the input cannot be taken now.
     fn key(&mut self, key: Key, down: bool) -> bool;
+    /// False when the input cannot be taken now.
+    fn wheel(&mut self, up: bool) -> bool;
     fn screenshot(&mut self, path: &str) -> Result<(), String>;
     fn now(&mut self) -> u64;
     fn sleep(&mut self, ms: u64);
@@ -92,6 +96,9 @@ fn line(c: &Control) -> String {
     }
     if !c.enabled {
         told += " disabled";
+    }
+    if c.scroll.is_some() {
+        told += " out of view";
     }
     told
 }
@@ -125,19 +132,52 @@ fn wait<G: Game, T>(
     }
 }
 
+/// The one control that matches, if there is one.
+fn only<'t>(tree: &'t Tree, query: &Query) -> Result<Option<&'t Control>, String> {
+    let matched: Vec<&Control> = tree.controls.iter().filter(|c| query.matches(c)).collect();
+    // waiting does not make two controls into one
+    if matched.len() > 1 {
+        let each: Vec<String> = matched.iter().map(|c| line(c)).collect();
+        return Err(format!("{} matches {} controls\n{}", query.told(), matched.len(), each.join("\n")));
+    }
+    Ok(matched.first().copied())
+}
+
+/// Turns the wheel over the control's list until it is in view.
+fn scroll<G: Game>(game: &mut G, end: u64, query: &Query) -> Result<Control, String> {
+    let mut taken = false;
+    loop {
+        // a screen on its way in has its controls in the corner
+        let control = wait(game, end, &format!("a usable {}", query.told()), |tree| {
+            let found = only(tree, query)?.filter(|c| c.enabled && (c.scroll.is_some() || (c.x, c.y) != (0, 0)));
+            Ok(found.cloned())
+        })?;
+        let Some(scroll) = control.scroll else { return wait_control(game, end, query) };
+        if game.now() >= end {
+            return Err(format!("timed out scrolling to {}", query.told()));
+        }
+        if let Some(bar) = scroll.bar.filter(|_| !taken) {
+            steer(game, bar)?;
+            tap(game, Key::Button(0), 100)?;
+            taken = true;
+            continue;
+        }
+        steer(game, scroll.at)?;
+        if !game.wheel(scroll.up) {
+            return Err("the input was not taken: the window has no focus".into());
+        }
+        game.sleep(150);
+    }
+}
+
 /// Exactly one usable control, seen twice in the same place: one on a screen
 /// that is still sliding in is not usable yet.
 fn wait_control<G: Game>(game: &mut G, end: u64, query: &Query) -> Result<Control, String> {
     let mut place = None;
     wait(game, end, &format!("a usable {}", query.told()), |tree| {
-        let matched: Vec<&Control> = tree.controls.iter().filter(|c| query.matches(c)).collect();
-        // waiting does not make two controls into one
-        if matched.len() > 1 {
-            let each: Vec<String> = matched.iter().map(|c| line(c)).collect();
-            return Err(format!("{} matches {} controls\n{}", query.told(), matched.len(), each.join("\n")));
-        }
-        // a screen on its way in has its controls in the corner
-        let Some(&control) = matched.first().filter(|c| c.enabled && (c.x, c.y) != (0, 0)) else {
+        // a screen on its way in has its controls in the corner, as do those
+        // scrolled out of view
+        let Some(control) = only(tree, query)?.filter(|c| c.enabled && (c.x, c.y) != (0, 0)) else {
             place = None;
             return Ok(None);
         };
@@ -211,6 +251,7 @@ pub fn run<G: Game>(game: &mut G, goal: &Goal, timeout: u64) -> Result<Option<Co
             tap(game, Key::Button(0), 100)?;
             Ok(Some(control))
         }
+        Goal::ScrollTo(query) => scroll(game, end, query).map(Some),
         Goal::Screen(name) => state(game, &format!("the screen {name}"), &|t| open(t, name)),
         Goal::NoScreen(name) => state(game, &format!("the screen {name} to close"), &|t| !open(t, name)),
         Goal::Mission => state(game, "a co-op mission", &|t| t.coop_frame > 0),
@@ -245,6 +286,14 @@ impl Game for Live {
             return false;
         }
         input::set(self.source, key, down);
+        true
+    }
+
+    fn wheel(&mut self, up: bool) -> bool {
+        if !input::takes(self.source) {
+            return false;
+        }
+        input::turn_wheel(up);
         true
     }
 
@@ -317,6 +366,7 @@ mod tests {
         cursor: (i32, i32),
         clicked: Vec<(i32, i32)>,
         unfocused: bool,
+        wheeled: Vec<bool>,
     }
 
     impl Game for Fake {
@@ -338,6 +388,19 @@ mod tests {
                 self.clicked.push(self.cursor);
             }
             !self.unfocused
+        }
+
+        fn wheel(&mut self, up: bool) -> bool {
+            // each notch brings it a step nearer
+            for c in &mut self.controls {
+                if c.scroll.is_some() {
+                    self.wheeled.push(up);
+                    if self.wheeled.len() == 3 {
+                        (c.x, c.y, c.scroll) = (60, 300, None);
+                    }
+                }
+            }
+            true
         }
 
         fn screenshot(&mut self, _: &str) -> Result<(), String> {
@@ -369,6 +432,21 @@ mod tests {
         let [(x, y)] = game.clicked[..] else { panic!("{:?}", game.clicked) };
         assert!((x - 72).abs() <= NEAR && (y - 247).abs() <= NEAR, "{x},{y}");
         assert!(game.now >= 3000);
+    }
+
+    #[test]
+    fn scrolls_until_the_control_is_in_view() {
+        let below = Control { x: 0, y: 0, scroll: Some(screen::Scroll { at: (300, 330), up: false, bar: Some((579, 199)) }), ..button("PLAY") };
+        let mut game = Fake { controls: vec![below.clone()], ..Fake::default() };
+        let found = run(&mut game, &Goal::ScrollTo(text("PLAY")), 10_000).unwrap().unwrap();
+        assert_eq!((found.x, found.y, game.wheeled.as_slice()), (60, 300, &[false; 3][..]));
+        // only the scrollbar, before the wheel
+        let [(x, y)] = game.clicked[..] else { panic!("{:?}", game.clicked) };
+        assert!((x - 579).abs() <= NEAR && (y - 199).abs() <= NEAR, "{x},{y}");
+
+        let mut game = Fake { controls: vec![below], ..Fake::default() };
+        let failed = run(&mut game, &Goal::Click(text("PLAY")), 1000).unwrap_err();
+        assert!(failed.contains("out of view"), "{failed}");
     }
 
     #[test]

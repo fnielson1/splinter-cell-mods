@@ -254,6 +254,12 @@ fn place(row: usize, part: Part, offset: usize, kinds: &[Kind]) -> Option<usize>
     shown.then_some(place)
 }
 
+/// Whether a widget is out of sight at this scroll position, and if so whether
+/// it is above what shows.
+pub fn out_of_sight(row: usize, part: Part, offset: usize, kinds: &[Kind]) -> Option<bool> {
+    place(row, part, offset, kinds).is_none().then_some(row < offset)
+}
+
 /// The height to give a widget when the area is scrolled down `offset` rows, from
 /// the height the file gave it.
 pub fn height(file: u16, row: usize, part: Part, offset: usize, kinds: &[Kind]) -> u16 {

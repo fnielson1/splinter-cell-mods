@@ -197,6 +197,10 @@ impl SplinterApi {
         self.0
     }
 
+    pub(crate) fn minor(self) -> u32 {
+        unsafe { (*self.0).minor }
+    }
+
     /// Whether the installed interface is at least `MAJOR.minor`.
     pub(crate) fn has(self, minor: u32) -> bool {
         unsafe { (*self.0).minor >= minor }

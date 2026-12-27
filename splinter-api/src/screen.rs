@@ -117,6 +117,8 @@ const BUTTON_TEXT: usize = 0x28;
 const LABEL_TEXT: usize = 0x38;
 const ROWS: (usize, usize, usize) = (0x6C, 0x70, 0x3C);
 const SELECTED_ROW: usize = 0xA8;
+/// How many rows a list shows, two bytes, then the first of those it shows.
+const SHOWN_ROWS: usize = 0xA0;
 /// A row of two columns keeps them apart from the row: its label and its value.
 const CELLS: usize = 0x24;
 const CELL_VALUE: usize = 0x20;
@@ -131,6 +133,8 @@ const TICKED: usize = 0x50;
 const ROW_HEIGHT: u32 = 19;
 /// Where a window keeps the menu cursor, left and top.
 const CURSOR: usize = 0x16;
+/// A point among the mods' settings, for the wheel to scroll them from.
+const SETTINGS_AREA: (u32, u32) = (300, 330);
 /// The main list of most menus, whose name is not in the game's program.
 const MAIN_LIST: u32 = 0xB021_303F;
 
@@ -161,6 +165,16 @@ fn type_of(id: u32, name: &str) -> Option<Type> {
     }
 }
 
+/// Where to turn the wheel to bring a control into view, and which way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scroll {
+    pub at: (u32, u32),
+    pub up: bool,
+    /// The list's scrollbar. The wheel goes to the control used last, and would
+    /// change a slider's value, so this is clicked first.
+    pub bar: Option<(u32, u32)>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Control {
     pub screen: &'static str,
@@ -175,6 +189,8 @@ pub struct Control {
     pub enabled: bool,
     pub x: u32,
     pub y: u32,
+    /// Set when it is scrolled out of view, and then x and y are 0.
+    pub scroll: Option<Scroll>,
 }
 
 /// What the menus show: the screens, and the controls of the screen on top of
@@ -241,6 +257,8 @@ fn controls(
     names: &HashMap<u32, String>,
     mine: &HashMap<u32, Added>,
     types: &mut HashMap<u32, Type>,
+    // whether a widget of the settings rows is out of sight, above or below
+    hidden: &dyn Fn(usize) -> Option<bool>,
     read: Read,
 ) -> Vec<Control> {
     let (Some(first), Some(last)) = (read(page + ENTRIES.0), read(page + ENTRIES.1)) else { return Vec::new() };
@@ -271,6 +289,7 @@ fn controls(
         let add = |out: &mut Vec<Control>, kind, text, focused, (x, y)| {
             out.push(Control { screen, kind, text, name: name.clone(), focused, enabled, x, y, ..Control::default() });
         };
+        let before = out.len();
         match kind {
             Type::Button => add(&mut out, "button", string(widget + BUTTON_TEXT, read), focused, place(BUTTON_PLACE)),
             Type::Label => {
@@ -300,6 +319,7 @@ fn controls(
                 let (begin, end, size) = ROWS;
                 let (Some(begin), Some(end)) = (read(widget + begin), read(widget + end)) else { continue };
                 let selected = read(widget + SELECTED_ROW).map_or(0xFFFF, |v| v & 0xFFFF);
+                let (shown, first) = read(widget + SHOWN_ROWS).map_or((0, 0), |v| (v & 0xFFFF, v >> 16));
                 for row in 0..(end.wrapping_sub(begin) as usize / size).min(64) {
                     let at = begin as usize + row * size;
                     let mut text = string(at, read);
@@ -311,15 +331,39 @@ fn controls(
                         }
                     }
                     let row = row as u32;
-                    add(&mut out, "item", text, focused && row == selected, (x, y + row * ROW_HEIGHT));
+                    let above = row < first;
+                    let off = above || (shown != 0 && row - first >= shown);
+                    let at = if off { (0, 0) } else { (x, y + (row - first) * ROW_HEIGHT) };
+                    add(&mut out, "item", text, focused && row == selected, at);
                     if let Some(item) = out.last_mut() {
                         item.value = value;
+                        // half way down the rows the list shows
+                        let at = (x + 20, y + shown * ROW_HEIGHT / 2);
+                        item.scroll = off.then_some(Scroll { at, up: above, bar: None });
                     }
                 }
             }
         }
+        if let Some(up) = hidden(widget) {
+            for control in &mut out[before..] {
+                (control.x, control.y) = (0, 0);
+                // the wheel is taken for these wherever it would have gone
+                control.scroll = Some(Scroll { at: SETTINGS_AREA, up, bar: None });
+            }
+        }
     }
+    give_bars(&mut out);
     out
+}
+
+/// A list's scrollbar is the slider that starts beside its first row.
+fn give_bars(controls: &mut [Control]) {
+    let bars: Vec<(u32, u32)> = controls.iter().filter(|c| c.kind == "slider" && c.name.is_empty()).map(|c| (c.x, c.y)).collect();
+    for scroll in controls.iter_mut().filter(|c| c.kind == "item").filter_map(|c| c.scroll.as_mut()) {
+        // `at` is half way down the list, and so half way down the bar
+        let beside = |&&(x, y): &&(u32, u32)| x > scroll.at.0 && y <= scroll.at.1 && scroll.at.1 - y <= 120;
+        scroll.bar = bars.iter().filter(beside).min_by_key(|b| b.0).map(|&(x, _)| (x + 7, scroll.at.1));
+    }
 }
 
 fn quoted(text: &str) -> String {
@@ -373,7 +417,7 @@ pub fn read() -> Tree {
         tree.screens.extend(open.iter().map(|&(name, _)| name));
         if let Some(&(name, page)) = open.last() {
             if seen.insert(page) {
-                tree.controls.extend(controls(page, name, program_names(), &mine, types, &read));
+                tree.controls.extend(controls(page, name, program_names(), &mine, types, &menu::out_of_sight, &read));
             }
         }
     }
@@ -383,8 +427,9 @@ pub fn read() -> Tree {
 pub fn json(c: &Control) -> String {
     // only a slider has ends
     let range = c.range.map_or_else(String::new, |(low, high)| format!(r#","min":{low},"max":{high}"#));
+    let in_view = c.scroll.is_none();
     format!(
-        r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"x":{},"y":{}{range}}}"#,
+        r#"{{"screen":{},"type":"{}","text":{},"value":{},"name":{},"focused":{},"enabled":{},"inView":{in_view},"x":{},"y":{}{range}}}"#,
         quoted(c.screen), c.kind, quoted(&c.text), quoted(&c.value), quoted(&c.name), c.focused, c.enabled, c.x, c.y
     )
 }
@@ -456,7 +501,7 @@ mod tests {
         put(&mut m, 0x503C, 0x6100, "COOP");
         put(&mut m, 0x4028, 0x6200, "JOIN");
         let names = names_in(b"junk\0B_Join\0L_Title\0");
-        let found = controls(0x100, "P_MenuCoop", &names, &HashMap::new(), &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_MenuCoop", &names, &HashMap::new(), &mut HashMap::new(), &|_| None, &|at| m.get(&at).copied());
         let told: Vec<_> = found.iter().map(|c| (c.kind, c.text.as_str(), c.focused, c.enabled, c.x, c.y)).collect();
         assert_eq!(
             told,
@@ -474,7 +519,7 @@ mod tests {
         // two keyframes, the second where it stays
         m.extend([(0x7004, 0x7100), (0x7008, 0x7108), (0x7104, 0x7200), (0x7204, 0x7300), (0x7308, 0x010E_0050)]);
         let names = names_in(b"S_contrast\0");
-        let found = controls(0x100, "P_DisplaySettings", &names, &HashMap::new(), &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_DisplaySettings", &names, &HashMap::new(), &mut HashMap::new(), &|_| None, &|at| m.get(&at).copied());
         let told: Vec<_> = found.iter().map(|c| (c.kind, c.x, c.y)).collect();
         assert_eq!(told, [("slider", 80, 270)]);
     }
@@ -491,11 +536,32 @@ mod tests {
             mine("S_ModSlider0", Type::Slider, "SPEED"),
             mine("B_ModCheckbox1", Type::Checkbox, "UNSEEN"),
         ]);
-        let found = controls(0x100, "P_Controls_keyboard", &HashMap::new(), &mine, &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_Controls_keyboard", &HashMap::new(), &mine, &mut HashMap::new(), &|_| None, &|at| m.get(&at).copied());
         let told: Vec<_> = found.iter().map(|c| (c.kind, c.text.as_str(), c.value.as_str(), c.range)).collect();
         assert_eq!(told, [("slider", "SPEED", "62.5", Some((-5, 200))), ("checkbox", "UNSEEN", "on", None)]);
         assert!(json(&found[0]).ends_with(r#""min":-5,"max":200}"#));
         assert!(!json(&found[1]).contains("min"));
+    }
+
+    #[test]
+    fn rows_scrolled_out_of_a_list_say_which_way_they_are() {
+        let mut m = HashMap::from([(0x108, 0x200), (0x10C, 0x204), (0x200, 0x1000)]);
+        // four rows, of which two show, from the second on
+        m.extend([(0x1004, MAIN_LIST), (0x1008, 0x3000), (0x1018, 1), (0x104C, 2), (0x3000, 0xAA)]);
+        m.extend([(0x3014, 0x0064_0035), (0x306C, 0x5000), (0x3070, 0x50F0), (0x30A0, 0x0001_0002)]);
+        let found = controls(0x100, "P_MenuCoop", &HashMap::new(), &HashMap::new(), &mut HashMap::new(), &|_| None, &|at| m.get(&at).copied());
+        let told: Vec<_> = found.iter().map(|c| (c.y, c.scroll.map(|s| s.up))).collect();
+        assert_eq!(told, [(0, Some(true)), (100, None), (119, None), (0, Some(false))]);
+        assert!(json(&found[0]).contains(r#""inView":false"#));
+    }
+
+    #[test]
+    fn a_list_is_given_the_scrollbar_beside_it() {
+        let item = Control { kind: "item", scroll: Some(Scroll { at: (73, 199), up: false, bar: None }), ..Control::default() };
+        let slider = |name: &str, x, y| Control { kind: "slider", name: name.into(), x, y, ..Control::default() };
+        let mut controls = [item, slider("S_ModScroll", 574, 150), slider("", 572, 102), slider("", 572, 300)];
+        give_bars(&mut controls);
+        assert_eq!(controls[0].scroll.unwrap().bar, Some((579, 199)));
     }
 
     #[test]
@@ -505,7 +571,7 @@ mod tests {
         m.extend([(0x3014, 0x0143_0037), (0x3018, 0x0038_0028)]);
         put(&mut m, 0x3038, 0x6000, "SETTINGS");
         let names = names_in(b"L_Title\0");
-        let found = controls(0x100, "P_DisplaySettings", &names, &HashMap::new(), &mut HashMap::new(), &|at| m.get(&at).copied());
+        let found = controls(0x100, "P_DisplaySettings", &names, &HashMap::new(), &mut HashMap::new(), &|_| None, &|at| m.get(&at).copied());
         assert_eq!((found[0].text.as_str(), found[0].x, found[0].y), ("SETTINGS", 55, 40));
     }
 

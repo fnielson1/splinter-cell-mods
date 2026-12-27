@@ -17,7 +17,7 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.6 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.7 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
@@ -94,6 +94,10 @@ and `api.screenshot` saves what is drawn.
 From 1.6 a slider also tells its `value` and `range`, and a checkbox whether it
 is `on` or `off`. A mod's slider or checkbox has its label as its `text`, as the
 label beside it does, so give a kind to tell them apart.
+
+From 1.7 a control scrolled out of its list is told so (`in_view`), and
+`input.scroll_to` turns the wheel until it shows. A click does not scroll by
+itself.
 
 Settings appear under Settings > Controls in the order they are added:
 

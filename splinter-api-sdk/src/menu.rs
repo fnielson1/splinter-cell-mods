@@ -79,6 +79,9 @@ pub struct Control {
     /// On the menus' 640x480 page.
     pub x: u32,
     pub y: u32,
+    /// False when it is scrolled out of view, and then x and y are 0: see
+    /// `Input::scroll_to`. Always true before 1.7, which cannot tell.
+    pub in_view: bool,
 }
 
 /// The open screens, and the controls of the screen on top of each window.
@@ -99,14 +102,14 @@ unsafe fn owned(text: *const Text) -> String {
     }
 }
 
-/// `ranged` is whether the installed SplinterAPI is new enough to have `min`
-/// and `max`. An older one's control ends before them, so the fields are read
-/// one by one, never the whole of it.
-unsafe fn control(c: *const abi::Control, ranged: bool) -> Control {
+/// An older SplinterAPI's control ends before the fields added since, `minor`
+/// being its version, so they are read one by one, never the whole of it.
+unsafe fn control(c: *const abi::Control, minor: u32) -> Control {
     let kind = owned(std::ptr::addr_of!((*c).kind));
-    let range = (ranged && kind == "slider").then(|| ((*c).min, (*c).max));
+    let range = (minor >= 6 && kind == "slider").then(|| ((*c).min, (*c).max));
     Control {
         range,
+        in_view: minor < 7 || (*c).in_view != 0,
         kind,
         screen: owned(std::ptr::addr_of!((*c).screen)),
         text: owned(std::ptr::addr_of!((*c).text)),
@@ -121,7 +124,7 @@ unsafe fn control(c: *const abi::Control, ranged: bool) -> Control {
 
 struct Reading {
     menu: Menu,
-    ranged: bool,
+    minor: u32,
 }
 
 unsafe extern "system" fn add_screen(menu: *mut c_void, name: *const Text) {
@@ -130,15 +133,15 @@ unsafe extern "system" fn add_screen(menu: *mut c_void, name: *const Text) {
 
 unsafe extern "system" fn add_control(menu: *mut c_void, found: *const abi::Control) {
     let reading = &mut *menu.cast::<Reading>();
-    reading.menu.controls.push(control(found, reading.ranged));
+    reading.menu.controls.push(control(found, reading.minor));
 }
 
-/// What to call with the outcome, and whether its control has a range.
-type Told = (Box<dyn FnOnce(Outcome) + Send>, bool);
+/// What to call with the outcome, and the installed minor version.
+type Told = (Box<dyn FnOnce(Outcome) + Send>, u32);
 
 unsafe extern "system" fn done(context: *mut c_void, ok: u8, message: *const Text, found: *const abi::Control) {
-    let (told, ranged) = *Box::from_raw(context.cast::<Told>());
-    told(if ok != 0 { Ok((!found.is_null()).then(|| control(found, ranged))) } else { Err(owned(message)) });
+    let (told, minor) = *Box::from_raw(context.cast::<Told>());
+    told(if ok != 0 { Ok((!found.is_null()).then(|| control(found, minor))) } else { Err(owned(message)) });
 }
 
 impl SplinterApi {
@@ -147,7 +150,7 @@ impl SplinterApi {
         if !self.has(5) {
             return None;
         }
-        let mut reading = Reading { menu: Menu::default(), ranged: self.has(6) };
+        let mut reading = Reading { menu: Menu::default(), minor: self.minor() };
         unsafe { ((*self.table()).read_menu)(add_screen, add_control, (&mut reading as *mut Reading).cast()) };
         Some(reading.menu)
     }
@@ -206,7 +209,7 @@ impl SplinterApi {
             None => Text { ptr: std::ptr::null(), len: 0 },
         };
         let query = abi::Query { text: text(0), name: text(1), kind: text(2), screen: text(3), value: text(4) };
-        let told: Told = (Box::new(then), self.has(6));
+        let told: Told = (Box::new(then), self.minor());
         let context = Box::into_raw(Box::new(told));
         let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
         let started = unsafe { ((*self.table()).automate)(input, kind, &query, timeout, done, context.cast()) };
@@ -229,6 +232,12 @@ impl Input {
     /// once; `then` hears the outcome on the render thread. Needs 1.5.
     pub fn click(&self, find: &Find, timeout: Duration, then: impl FnOnce(Outcome) + Send + 'static) -> bool {
         self.api().automate(self.id(), abi::CLICK, *find, timeout, then)
+    }
+
+    /// Waits for the control, then turns the mouse wheel over its list until it
+    /// is in view. `then` hears the control where it now is. Needs 1.7.
+    pub fn scroll_to(&self, find: &Find, timeout: Duration, then: impl FnOnce(Outcome) + Send + 'static) -> bool {
+        self.api().has(7) && self.api().automate(self.id(), abi::SCROLL_TO, *find, timeout, then)
     }
 
     /// Presses a key and releases it `ms` later, after the jobs asked before.

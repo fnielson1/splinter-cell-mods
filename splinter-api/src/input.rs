@@ -18,6 +18,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::MapVirtualKeyW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, PostMessageW, WM_INPUT, WM_KEYDOWN, WM_KEYUP,
+    WM_MOUSEWHEEL,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -209,6 +210,12 @@ static RAW_READS: AtomicU32 = AtomicU32::new(0);
 /// How many mouse movements the game has read.
 pub fn movements_read() -> u32 {
     RAW_READS.load(Relaxed)
+}
+
+/// Turns the mouse wheel one notch.
+pub fn turn_wheel(up: bool) {
+    let notch: i16 = if up { 120 } else { -120 };
+    unsafe { PostMessageW(draw::window() as HWND, WM_MOUSEWHEEL, (notch as u16 as usize) << 16, 0) };
 }
 
 pub fn move_mouse(x: i32, y: i32) {

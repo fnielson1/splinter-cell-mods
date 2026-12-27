@@ -2,7 +2,7 @@
 //! that asked for them and scrolls them.
 
 use crate::page::{self, crc32, Kind, Part, Shape};
-use crate::{hooks, lock, log};
+use crate::{hooks, lock, log, screen};
 use splinter_api_sdk::signature;
 use splinter_api_sdk::{is_versus, ButtonFn, CheckboxGetFn, CheckboxSetFn, SliderGetFn, SliderSetFn};
 use std::time::{Duration, Instant};
@@ -153,7 +153,6 @@ const PAGE_EVENT: &str = "53 56 8b f1 8b 46 78 8b 4e 14 50 32 db e8 ?? ?? ?? ?? 
 const OFFER_KEY: &str = "53 56 57 8b f9 8b 77 34 3b 77 30 74 ?? 8b 5c 24 10 8b 4e fc 8a 41 08 84 c0 74 ?? 8b 01 53 57 ff 50 18";
 const LOCALIZE: &str = "81 ec 04 02 00 00 a1 ?? ?? ?? ?? 89 84 24 00 02 00 00 a1 ?? ?? ?? ?? 56 8b f0 81 e6 ff 00 00 00 c1 e6 0b";
 const SLIDER_DRAW: &str = "83 ec 1c 56 8b f1 e8 ?? ?? ?? ?? f6 86 c8 00 00 00 10 74 ?? 8b ce e8";
-const OFFER_MOVE: &str = "53 56 57 8b f9 8b 77 34 3b 77 30 74 ?? 8b 5c 24 10 8b 4e fc 8a 41 08 84 c0 74 ?? 8b 01 53 57 ff 50 2c";
 const SLIDER_STATE: &str = "51 53 56 57 8b 7c 24 14 8a 47 4c 8b f1 8a 8e c8 00 00 00 c0 e8 03 32 c1 24 01";
 
 static OPEN: AtomicUsize = AtomicUsize::new(0);
@@ -164,7 +163,6 @@ static BIND: AtomicUsize = AtomicUsize::new(0);
 static EVENT: AtomicUsize = AtomicUsize::new(0);
 static STATE: AtomicUsize = AtomicUsize::new(0);
 static KEY: AtomicUsize = AtomicUsize::new(0);
-static MOVE: AtomicUsize = AtomicUsize::new(0);
 static DRAW: AtomicUsize = AtomicUsize::new(0);
 static TEXT: AtomicUsize = AtomicUsize::new(0);
 static TICK_STATE: AtomicUsize = AtomicUsize::new(0);
@@ -459,6 +457,18 @@ unsafe fn prepare_view(controls: *mut u8) -> Option<View> {
     Some(View { bar, offset: 0, moving, controls_by_row })
 }
 
+/// Whether a widget of the settings rows is scrolled out of sight, and if so
+/// whether it is above what shows.
+pub(crate) fn out_of_sight(widget: usize) -> Option<bool> {
+    let kinds = kinds();
+    lock(&VIEWS).iter().find_map(|view| {
+        let control = view.controls_by_row.iter().find(|c| c.0 == widget).map(|c| (c.1, Part::Control));
+        let label = || view.moving.iter().find(|m| m.label == Some(widget)).map(|m| (m.row, m.part));
+        let (row, part) = control.or_else(label)?;
+        page::out_of_sight(row, part, view.offset, &kinds)
+    })
+}
+
 /// Moves every widget to where it belongs at the view's scroll position, and
 /// returns the labels, which have to be redrawn once the view is unlocked.
 unsafe fn arrange(view: &View) -> Vec<usize> {
@@ -536,9 +546,6 @@ unsafe fn hook_checkboxes(controls: *mut u8) {
     });
 }
 
-/// How far down the page the cursor was last seen.
-static CURSOR_Y: AtomicUsize = AtomicUsize::new(0);
-
 /// The area's scrollbar that was drawn last, and when: only then is the area on
 /// screen.
 static DRAWN: Mutex<Option<(usize, Instant)>> = Mutex::new(None);
@@ -559,13 +566,6 @@ unsafe extern "thiscall" fn draw_slider(slider: *mut u8) -> u32 {
     original::<Method>(&DRAW)(slider)
 }
 
-/// Runs when a control is about to act on the mouse having moved.
-unsafe extern "thiscall" fn offer_move(context: usize, event: *mut u8) -> u32 {
-    // the event holds x and y from its fourth byte
-    CURSOR_Y.store(usize::from((event.add(6) as *const u16).read_unaligned()), Relaxed);
-    original::<Offer<u8>>(&MOVE)(context, event)
-}
-
 /// Runs when the control that has the keyboard is about to act on a key, which
 /// may be the mouse wheel. That is the list of key bindings unless another one
 /// was used last, so the wheel is taken from it here when the cursor is beside
@@ -574,7 +574,7 @@ unsafe extern "thiscall" fn offer_key(context: usize, key: *mut u32) -> u32 {
     let code = key.read_unaligned();
     let shown = lock(&DRAWN).filter(|(_, at)| at.elapsed() < JUST_DRAWN).map(|(bar, _)| bar);
     let wheel = matches!(code, WHEEL_UP | WHEEL_DOWN);
-    if wheel && page::in_area(CURSOR_Y.load(Relaxed) as u16) {
+    if wheel && page::in_area(screen::cursor().1 as u16) {
         let view = shown.and_then(|bar| lock(&VIEWS).iter().find(|v| v.bar == bar).map(|v| (v.bar, v.offset)));
         if let Some((bar, offset)) = view {
             let offset = if code == WHEEL_UP {
@@ -670,7 +670,6 @@ unsafe fn hook() -> Result<(), String> {
         (PAGE_EVENT, page_event as *const (), &EVENT),
         (SLIDER_STATE, slider_state as *const (), &STATE),
         (OFFER_KEY, offer_key as *const (), &KEY),
-        (OFFER_MOVE, offer_move as *const (), &MOVE),
         (SLIDER_DRAW, draw_slider as *const (), &DRAW),
         // last: without the hooks above the slider would do nothing
         (OPEN_FILE, open_file as *const (), &OPEN),
