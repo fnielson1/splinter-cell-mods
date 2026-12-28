@@ -1,0 +1,12 @@
+# An example of reading the level from a mod. Not released.
+[package]
+name = "world-test"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+splinter-api-sdk = { path = "../../splinter-api-sdk" }

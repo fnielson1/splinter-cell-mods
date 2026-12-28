@@ -1,8 +1,9 @@
-//! The mod interface's side of `automation`: what 1.5 added to the table.
+//! The mod interface's side of `automation` and of reading the level.
 
 use crate::automation::{self, Goal, Outcome, Query};
 use crate::input::{self, Key};
 use crate::screen::{self, Control};
+use crate::world::actors;
 use crate::{draw, resync};
 use splinter_api_sdk as sdk;
 use std::ffi::c_void;
@@ -144,4 +145,40 @@ pub extern "system" fn coop_desync(kind: u32) -> bool {
         _ => return false,
     };
     resync::desync(what).is_ok()
+}
+
+/// Calls `with` with an actor whose texts last until it returns.
+fn lend_actor(a: &actors::Actor, with: impl FnOnce(&sdk::Actor)) {
+    let wide: [Vec<u16>; 2] = [&a.name, &a.class].map(|s| s.encode_utf16().collect());
+    let text = |i: usize| sdk::Text { ptr: wide[i].as_ptr(), len: wide[i].len() };
+    with(&sdk::Actor {
+        name: text(0),
+        class: text(1),
+        id: a.id,
+        kind: a.kind,
+        flags: a.flags,
+        health: a.health,
+        position: a.position,
+        rotation: a.rotation,
+        eye: a.eye,
+        look: a.look,
+        view_angle: a.view_angle,
+        view_angle_vertical: a.view_angle_vertical,
+        view_distance: a.view_distance,
+        target: a.target,
+        radius: a.radius,
+        height: a.height,
+    })
+}
+
+pub unsafe extern "system" fn read_world(actor: sdk::ActorFn, context: *mut c_void) {
+    for found in actors::actors() {
+        lend_actor(&found, |a| actor(context, a));
+    }
+}
+
+pub unsafe extern "system" fn sight(viewer: u32, target: u32, sight: *mut sdk::Sight) -> bool {
+    let Some(found) = actors::sight(viewer, target).filter(|_| !sight.is_null()) else { return false };
+    *sight = found;
+    true
 }

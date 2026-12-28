@@ -145,6 +145,7 @@ unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kin
 }
 
 unsafe extern "system" fn hook_present(device: *mut c_void, src: Ptr, dst: Ptr, window: Ptr, dirty: Ptr) -> i32 {
+    FRAMES.fetch_add(1, Relaxed);
     // mods update their panels here, so this comes before drawing them
     for callback in FRAME_CALLBACKS.all() {
         callback();
@@ -208,6 +209,12 @@ unsafe fn take_screenshot(device: *mut c_void) {
 }
 
 static FRAME_CALLBACKS: Callbacks<FrameFn> = Callbacks::new();
+static FRAMES: AtomicU32 = AtomicU32::new(0);
+
+/// How many frames have been drawn since the first mod asked to be told of them.
+pub fn frames() -> u32 {
+    FRAMES.load(Relaxed)
+}
 
 pub extern "system" fn on_frame(callback: FrameFn) -> bool {
     FRAME_CALLBACKS.add(callback);

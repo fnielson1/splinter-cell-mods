@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 7;
+pub const MINOR: u32 = 8;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -140,6 +140,90 @@ pub struct GameState {
     pub movements_read: u32,
 }
 
+/// What kind of thing an `Actor` is.
+pub const ACTOR_PLAYER: u32 = 0;
+/// Every character the game controls: soldiers, civilians and drones.
+pub const ACTOR_GUARD: u32 = 1;
+pub const ACTOR_CAMERA: u32 = 2;
+pub const ACTOR_TURRET: u32 = 3;
+/// Another thing that watches.
+pub const ACTOR_SENSOR: u32 = 4;
+
+/// Dead, unconscious, stunned or asleep.
+pub const ACTOR_DOWN: u32 = 1;
+pub const ACTOR_DEAD: u32 = 2;
+pub const ACTOR_CROUCHED: u32 = 4;
+pub const ACTOR_INVISIBLE: u32 = 8;
+/// A guard whose squad is attacking, or a device with a target.
+pub const ACTOR_ALERTED: u32 = 16;
+/// The player at this copy of the game.
+pub const ACTOR_LOCAL: u32 = 32;
+/// A device that is switched off.
+pub const ACTOR_OFF: u32 = 64;
+/// A guard whose squad is searching.
+pub const ACTOR_SEARCHING: u32 = 128;
+
+/// A player, guard, camera or turret, for `read_world`. Its texts are only valid
+/// during the call that gives it. Added in 1.8.
+///
+/// Places are in the game's units (about a centimetre), with z up. Angles are in
+/// degrees, as pitch (up is positive), yaw and roll; yaw 0 faces along x and 90
+/// along y.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Actor {
+    pub name: Text,
+    pub class: Text,
+    /// Made from the name, so the same for both players of a co-op game.
+    pub id: u32,
+    pub kind: u32,
+    pub flags: u32,
+    pub health: i32,
+    pub position: [f32; 3],
+    /// Which way the body or the device faces.
+    pub rotation: [f32; 3],
+    /// Where it sees from: a player's camera, a guard's eyes, a device's lens.
+    pub eye: [f32; 3],
+    /// Which way it looks.
+    pub look: [f32; 3],
+    /// How wide it sees, from side to side. 0 when unknown.
+    pub view_angle: f32,
+    /// How high it sees, or 0 for the same as `view_angle`.
+    pub view_angle_vertical: f32,
+    /// How far it sees, or 0 for no limit.
+    pub view_distance: f32,
+    /// The `id` of whom it is after, or 0.
+    pub target: u32,
+    /// The size of the upright cylinder it takes up: its radius and half height.
+    pub radius: f32,
+    pub height: f32,
+}
+
+/// Nearer than it sees.
+pub const SIGHT_IN_RANGE: u32 = 1;
+/// Within its view angles.
+pub const SIGHT_IN_VIEW: u32 = 2;
+/// Nothing is in the way.
+pub const SIGHT_CLEAR: u32 = 4;
+/// The viewer is neither down nor switched off.
+pub const SIGHT_AWAKE: u32 = 8;
+/// What is in the way could not be asked of this version of the game.
+pub const SIGHT_UNCHECKED: u32 = 16;
+
+/// How one actor sees another. Added in 1.8.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sight {
+    /// From the viewer's eye.
+    pub distance: f32,
+    /// Degrees between where the viewer looks and where the other is.
+    pub angle: f32,
+    pub flags: u32,
+}
+
+/// Gets one actor.
+pub type ActorFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, actor: *const Actor);
+
 /// What to wait for or do, for `automate`.
 pub const CLICK: u32 = 0;
 pub const WAIT_CONTROL: u32 = 1;
@@ -223,6 +307,11 @@ pub struct Table {
     pub input_tap: extern "system" fn(input: u32, code: u32, button: u8, ms: u32) -> bool,
     pub input_unfocused: extern "system" fn(input: u32, on: u8) -> bool,
     pub coop_desync: extern "system" fn(kind: u32) -> bool,
+    // added in 1.8
+    /// Only on the game's thread, as `on_frame` callbacks are.
+    pub read_world: unsafe extern "system" fn(actor: ActorFn, context: *mut std::ffi::c_void),
+    /// False when either is not there. Only on the game's thread.
+    pub sight: unsafe extern "system" fn(viewer: u32, target: u32, sight: *mut Sight) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

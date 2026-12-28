@@ -35,7 +35,7 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
-For the Steam version of the game. Provides interface 1.7.
+For the Steam version of the game. Provides interface 1.8.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -63,6 +63,9 @@ as with any mod. Turning the camera and aiming need the Widescreen Fix.
 From 1.10.0 mods can also read what is on the menu screens, wait for it, click
 it and take screenshots, also while the game is behind other windows if the mod
 asks for that. None of this needs remote control.
+
+From 1.13.0 mods can also read where the players, guards, cameras and turrets
+are, which way they look and what they can see, in single player and co-op.
 
 Remote control, on unless you turn it off: lets a program on this PC send
 keyboard and mouse input to the game and take screenshots. Co-op and single

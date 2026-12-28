@@ -17,7 +17,7 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.7 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.8 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
@@ -98,6 +98,14 @@ label beside it does, so give a kind to tell them apart.
 From 1.7 a control scrolled out of its list is told so (`in_view`), and
 `input.scroll_to` turns the wheel until it shows. A click does not scroll by
 itself.
+
+From 1.8 a mod can read the level: `api.actors()` lists the players, guards,
+cameras and turrets with their position, facing, eye and view angles, and
+`api.sight(viewer, target)` says whether one is within another's view with
+nothing in the way. Call both on the game's thread, as from `on_frame`. In co-op
+both copies list both players, and `ACTOR_LOCAL` marks this copy's own. Sight is
+geometry only, not light or how long a guard takes to notice.
+`examples/world-test` writes who sees you.
 
 Settings appear under Settings > Controls in the order they are added:
 
