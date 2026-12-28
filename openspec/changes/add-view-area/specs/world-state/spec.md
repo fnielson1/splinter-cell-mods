@@ -31,6 +31,17 @@ SplinterAPI SHALL give the light at a point and on a player or guard, on the sca
 - **WHEN** nothing lights a point
 - **THEN** its light is below the lowest threshold
 
+### Requirement: Smoke can be told from other things
+SplinterAPI SHALL say, of one actor that does not see another, when smoke alone is in the way.
+
+#### Scenario: Smoke
+- **WHEN** only a smoke grenade's cloud lies between the two
+- **THEN** the answer says smoke is in the way
+
+#### Scenario: A wall
+- **WHEN** a wall lies between the two, with or without smoke
+- **THEN** the answer does not say smoke is in the way
+
 ### Requirement: Smoke is in the way
 SplinterAPI SHALL treat a smoke grenade's cloud as blocking sight, both for an area and for whether one sees another.
 
