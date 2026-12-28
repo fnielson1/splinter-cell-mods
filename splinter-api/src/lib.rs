@@ -7,7 +7,8 @@
 //! early; network, file and keyboard hooks wait until the game creates Direct3D.
 //!
 //! Its own features that hook anything are the co-op fix (`coop`), co-op
-//! resyncing (`resync`) and remote control, each unless turned off.
+//! resyncing (`resync`), whistling in co-op (`whistle`) and remote control, each
+//! unless turned off.
 
 mod automation;
 mod coop;
@@ -28,6 +29,7 @@ mod screen;
 mod shared;
 mod sight;
 mod textures;
+mod whistle;
 mod world;
 
 use splinter_api_sdk::*;
@@ -153,6 +155,9 @@ pub extern "system" fn InitializeASI() {
         }
         if files.ini_int("coop", "resync", 1) != 0 {
             resync::start();
+        }
+        if files.ini_int("coop", "whistle", 1) != 0 {
+            whistle::install();
         }
         // screens opened before this are not seen, and mods may want them
         screen::hook();

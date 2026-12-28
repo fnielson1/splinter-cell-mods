@@ -35,6 +35,13 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
+From 1.18.0 co-op players can whistle (V by default). The game binds the key in
+co-op but ignores it on multiplayer maps. Guards hear a whistle, so both players
+need SplinterAPI 1.18.0 or newer: with it on one PC only, a whistle there can end
+the session. To turn it off, add to System\scripts\SplinterAPI.ini on both PCs:
+  [coop]
+  whistle=0
+
 For the Steam version of the game. Provides interface 1.12.
 
 Install it first, then the mods you want:

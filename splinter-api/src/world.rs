@@ -32,6 +32,8 @@ const CLASS: usize = 0x24;
 const SUPER: usize = 0x28;
 /// The level an actor is in.
 const LEVEL: usize = 0x7C;
+/// Where in a function the array with its script may be.
+const SCRIPT: std::ops::Range<usize> = 0x2C..0x80;
 const PROPERTY_OFFSET: usize = 0x44;
 const BOOL_MASK: usize = 0x54;
 const NAME_TEXT: usize = 0x0C;
@@ -270,6 +272,23 @@ impl World {
             .collect();
         found.sort_by_key(|c| c.name);
         found
+    }
+
+    /// The bytes of the script of `owner`'s function `name`, if they are
+    /// `length` long.
+    pub unsafe fn script(&self, owner: &str, name: &str, length: usize) -> Option<*mut u8> {
+        let function = Self::items(self.objects).iter().copied().find(|&object| {
+            !object.is_null() && self.text(word(object, NAME)) == name.as_bytes() && {
+                let outer = pointer(object, OUTER);
+                !outer.is_null() && self.text(word(outer, NAME)) == owner.as_bytes()
+            }
+        })?;
+        // an array of the bytes: where they are, how many, and room for how many
+        SCRIPT.step_by(4).find_map(|at| {
+            let (data, len, room) = (pointer(function, at), word(function, at + 4), word(function, at + 8));
+            let found = len as usize == length && room >= len && room < 2 * len && data as usize > 0xFFFF;
+            found.then_some(data.cast_mut())
+        })
     }
 
     /// The offset of the variable `name` in `object`.

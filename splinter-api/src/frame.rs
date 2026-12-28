@@ -5,7 +5,7 @@
 //! loading. The other four are named for checksums it never takes, so SplinterAPI
 //! sends its own there: `shared` a setting, `resync` a copy of the game's state.
 
-use crate::{coop, hooks, resync, shared};
+use crate::{coop, hooks, resync, shared, whistle};
 use splinter_api_sdk::signature;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -124,6 +124,7 @@ unsafe extern "thiscall" fn on_compare(session: *mut c_void, slot: u32) -> u8 {
     let mut same = game(session, slot);
     if slot == CHECK && coop::in_coop() {
         let frame = coop::frames().0;
+        whistle::running(frame);
         same = resync::compared(session, frame, same != 0) as u8;
         if same != 0 {
             shared::compared(session, frame);
