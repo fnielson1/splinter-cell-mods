@@ -4,7 +4,7 @@
 //! fonts or render states on the game's device.
 
 use crate::{hooks, lock, log, Callbacks};
-use splinter_api_sdk::{is_versus, wide, FrameFn};
+use splinter_api_sdk::{is_versus, wide, DeviceFn, FrameFn};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::ptr::null_mut;
@@ -139,6 +139,9 @@ unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kin
             note_size(params);
             hook_vtable(*out, api.present, hook_present as *const (), &ORIG_PRESENT);
             hook_vtable(*out, api.reset, hook_reset as *const (), &ORIG_RESET);
+            for callback in DEVICE_CALLBACKS.all() {
+                callback(*out);
+            }
         }
     }
     result
@@ -206,6 +209,17 @@ unsafe fn take_screenshot(device: *mut c_void) {
         std::fs::write(&path, screenshot::bmp(w, h, &pixels)).map_err(|e| format!("cannot write the file: {e}"))
     });
     let _ = done.send(saved);
+}
+
+static DEVICE_CALLBACKS: Callbacks<DeviceFn> = Callbacks::new();
+
+pub extern "system" fn on_device(callback: DeviceFn) -> bool {
+    if is_versus() {
+        return false;
+    }
+    DEVICE_CALLBACKS.add(callback);
+    hooks::requested();
+    true
 }
 
 static FRAME_CALLBACKS: Callbacks<FrameFn> = Callbacks::new();

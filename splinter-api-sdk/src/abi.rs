@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 10;
+pub const MINOR: u32 = 11;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -50,6 +50,10 @@ pub const AXIS_Y: u32 = 1;
 
 /// Runs on the render thread once per frame, before panels are drawn.
 pub type FrameFn = extern "system" fn();
+/// The game created a Direct3D 9 device, given as its `IDirect3DDevice9`. Runs on
+/// the thread that created it, before the game has drawn or loaded anything with
+/// it. It happens more than once in a run. Added in 1.11.
+pub type DeviceFn = extern "system" fn(device: *mut std::ffi::c_void);
 /// Takes a mouse movement in the menus and returns the one the cursor gets.
 pub type MouseFn = extern "system" fn(axis: u32, delta: f32) -> f32;
 /// A map was opened. `name` is its file name in lower case, not terminated.
@@ -371,6 +375,10 @@ pub struct Table {
     /// The light on a player or guard. False when it is not there or is neither.
     /// Only on the game's thread.
     pub actor_light: unsafe extern "system" fn(actor: u32, light: *mut f32) -> bool,
+    // added in 1.11
+    /// Register when the mod loads: devices created earlier are not told of. False
+    /// in Versus, which uses Direct3D 8.
+    pub on_device: extern "system" fn(callback: DeviceFn) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

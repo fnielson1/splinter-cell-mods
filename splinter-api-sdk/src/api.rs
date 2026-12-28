@@ -155,6 +155,11 @@ impl SplinterApi {
         unsafe { ((*self.0).on_frame)(callback) }
     }
 
+    /// Tells of each Direct3D 9 device the game creates. Needs 1.11.
+    pub fn on_device(self, callback: DeviceFn) -> bool {
+        self.has(11) && unsafe { ((*self.0).on_device)(callback) }
+    }
+
     pub fn on_network(self, send: Option<SendFn>, receive: Option<ReceiveFn>, connect: Option<ConnectFn>) -> bool {
         unsafe { ((*self.0).on_network)(send, receive, connect) }
     }

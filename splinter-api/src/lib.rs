@@ -112,6 +112,7 @@ static TABLE: Table = Table {
     view_area: exports::view_area,
     light_at: exports::light_at,
     actor_light: exports::actor_light,
+    on_device: draw::on_device,
 };
 
 /// # Safety
