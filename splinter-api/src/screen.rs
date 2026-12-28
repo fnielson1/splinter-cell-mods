@@ -2,6 +2,7 @@
 //! driving it with remote control can wait for a control and click it instead of
 //! guessing how long things take.
 
+use crate::input;
 use crate::page::Kind;
 use crate::{hooks, lock, log, menu, page};
 use std::collections::{HashMap, HashSet};
@@ -42,8 +43,48 @@ const NAMES: &[&str] = &[
 type OpenFn = unsafe extern "thiscall" fn(usize, usize, usize, usize) -> u32;
 
 static OPEN: AtomicUsize = AtomicUsize::new(0);
-/// The windows that have opened a screen.
+/// The windows that have opened a screen, the one that did so last at the end.
 static WINDOWS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// The window the mouse last moved the cursor of. In a co-op mission there are
+/// two with the pause menu, one for each player, and only this player's is drawn.
+static MOUSE_WINDOW: AtomicUsize = AtomicUsize::new(0);
+
+/// Each window with a screen open and where its cursor is.
+pub fn cursors() -> Vec<(usize, Option<u32>)> {
+    let read = |at: usize| unsafe { menu::probe(at) };
+    let windows = lock(&WINDOWS).clone();
+    let open = windows.into_iter().filter(|&window| !pages(window, &read).is_empty());
+    open.map(|window| (window, read(window + CURSOR))).collect()
+}
+
+/// When two windows have a screen open, moves the mouse there and back to learn
+/// which of them it goes to. Takes some frames, so not for the render thread.
+pub fn find_mouse() {
+    if cursors().len() > 1 {
+        for way in [10, -10] {
+            input::move_mouse(way, way);
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+}
+
+/// Notes the window whose cursor is no longer where `before` has it.
+pub fn mouse_moved(before: &[(usize, Option<u32>)]) {
+    if let Some(&(window, _)) = before.iter().find(|&&(window, at)| unsafe { menu::probe(window + CURSOR) } != at) {
+        MOUSE_WINDOW.store(window, Relaxed);
+    }
+}
+
+/// The windows that have opened a screen, the mouse's at the end.
+fn windows() -> Vec<usize> {
+    let mut windows = lock(&WINDOWS).clone();
+    let mouse = MOUSE_WINDOW.load(Relaxed);
+    if let Some(at) = windows.iter().position(|&w| w == mouse) {
+        windows[at..].rotate_left(1);
+    }
+    windows
+}
 
 /// Starts noting the windows. Screens opened before this are not seen.
 pub fn hook() {
@@ -53,15 +94,15 @@ pub fn hook() {
     if !hooked {
         log("remote control: the menu screens cannot be told apart in this version of the game");
     }
+    crate::mouse::install();
 }
 
 unsafe extern "thiscall" fn open_screen(window: usize, screen: usize, a: usize, b: usize) -> u32 {
     let game: OpenFn = std::mem::transmute(OPEN.load(Relaxed));
     let result = game(window, screen, a, b);
     let mut windows = lock(&WINDOWS);
-    if !windows.contains(&window) {
-        windows.push(window);
-    }
+    windows.retain(|&w| w != window);
+    windows.push(window);
     result
 }
 
@@ -406,20 +447,21 @@ fn names_in(bytes: &[u8]) -> HashMap<u32, String> {
 pub fn read() -> Tree {
     static TYPES: Mutex<Option<HashMap<u32, Type>>> = Mutex::new(None);
     let read = |at: usize| unsafe { menu::probe(at) };
-    let windows = lock(&WINDOWS).clone();
+    let windows = windows();
     let mine = added();
     let mut types = lock(&TYPES);
     let types = types.get_or_insert_with(HashMap::new);
     let mut tree = Tree { coop_frame: crate::coop::frames().0, ..Tree::default() };
-    let mut seen = HashSet::new();
-    for window in windows {
-        let open = pages(window, &read);
-        tree.screens.extend(open.iter().map(|&(name, _)| name));
-        if let Some(&(name, page)) = open.last() {
-            if seen.insert(page) {
-                tree.controls.extend(controls(page, name, program_names(), &mine, types, &menu::out_of_sight, &read));
-            }
+    let stacks: Vec<_> = windows.into_iter().map(|window| pages(window, &read)).collect();
+    tree.screens = stacks.iter().flatten().map(|&(name, _)| name).collect();
+    // the mouse's first, and then newest first: a screen that is in the stack of
+    // one of those is not drawn from another
+    let mut newer = HashSet::new();
+    for open in stacks.iter().rev() {
+        if let Some(&(name, page)) = open.last().filter(|(name, _)| !newer.contains(name)) {
+            tree.controls.extend(controls(page, name, program_names(), &mine, types, &menu::out_of_sight, &read));
         }
+        newer.extend(open.iter().map(|&(name, _)| name));
     }
     tree
 }
@@ -449,7 +491,7 @@ pub fn tree() -> String {
 
 /// Where the menu cursor is, for the window that opened a screen last.
 pub fn cursor() -> (u32, u32) {
-    lock(&WINDOWS)
+    windows()
         .last()
         .and_then(|&window| unsafe { menu::probe(window + CURSOR) })
         .map_or((0, 0), |v| (v & 0xFFFF, v >> 16))
