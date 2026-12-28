@@ -16,8 +16,45 @@ const FAST_TRACE: &str = "83 ec 34 53 55 56 33 f6 8b d1 8b 4c 24 50 83 f9 01 57"
 const XLEVEL: usize = 0x7C;
 /// Where the line check is in the level's table of functions.
 const LINE_CHECK: usize = 0xDC;
-/// Pawns, movers, the level and other things, stopping at the first.
-const TRACE_FLAGS: u32 = 0x17 | 0x20;
+/// Pawns, movers, the level and other things, stopping at the first, as the
+/// engine's line check does for its vision trace type. That type is what makes
+/// it ask each thing whether it blocks sight, so that a smoke cloud does.
+const TRACE_FLAGS: u32 = 0x80000 | 0x17 | 0x20;
+
+/// The engine's reckoning of the light at a point, from the lights it is given
+/// and the zone's own, with a line check from each light for its shadow. Only
+/// located to know it is where it is expected.
+const LUMINOSITY: &str =
+    "81 ec 94 04 00 00 8b 84 24 a0 04 00 00 89 4c 24 14 0f b6 48 02 89 4c 24 04 0f b6 48";
+/// Where that is in the level's table of functions.
+const POINT_LIGHT: usize = 0xD4;
+type LightFn = unsafe extern "thiscall" fn(
+    level: *const u8,
+    point: *const [f32; 3],
+    lights: *mut Lights,
+    ambient: *const u32,
+    actor: *const u8,
+) -> f32;
+
+/// An array as the engine keeps them.
+#[repr(C)]
+struct Lights {
+    data: *const *const u8,
+    len: u32,
+    room: u32,
+}
+
+/// A light, and how far from it what it lights can be.
+#[derive(Clone, Copy)]
+struct Light {
+    object: *const u8,
+    place: [f32; 3],
+    reach: f32,
+}
+
+/// The effect of a light that shines a shape ahead, which reaches further to the
+/// sides than its radius.
+const SPOT: u8 = 3;
 
 /// In the game's window, the controller it names.
 const NAMED: usize = 0x30;
@@ -65,6 +102,42 @@ struct Found {
     actor: Actor,
     object: *const u8,
     targeted: *const u8,
+    /// The light on it, for a player or guard.
+    light: Option<f32>,
+    /// The zone's own light around it.
+    ambient: u32,
+    /// What darkness hides from it.
+    dark: Option<Dark>,
+}
+
+/// What a guard without night or thermal vision misses, as the game's own sight
+/// has it: what is less light than `below`, unless it is within `close` and
+/// within `AHEAD` of the way the guard faces.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dark {
+    pub below: f32,
+    pub close: f32,
+}
+
+/// Degrees, seen from above.
+const AHEAD: f32 = 25.0;
+
+impl Dark {
+    /// The game's limits at a mission difficulty.
+    fn of(difficulty: u8) -> Dark {
+        let (below, close) = match difficulty {
+            1 => (32.0, 125.0),
+            3 => (sdk::LIGHT_BARELY, 200.0),
+            _ => (sdk::LIGHT_BARELY, 150.0),
+        };
+        Dark { below, close }
+    }
+
+    /// Whether the viewer is close enough to make `point` out in any light.
+    fn close_to(&self, viewer: &Actor, point: [f32; 3]) -> bool {
+        let [x, y, z] = std::array::from_fn(|i| point[i] - viewer.eye[i]);
+        x.hypot(y).hypot(z) < self.close && wrapped(y.atan2(x).to_degrees() - viewer.rotation[1]).abs() <= AHEAD
+    }
 }
 
 /// Degrees from the game's turns, of which 65536 make one, from -180 to 180.
@@ -113,6 +186,50 @@ pub fn geometry(viewer: &Actor, point: [f32; 3]) -> sdk::Sight {
     sdk::Sight { distance, angle, flags }
 }
 
+/// The most places one view area asks about along a bearing, and bearings.
+const MOST_STEPS: usize = 400;
+const MOST_BEARINGS: usize = 720;
+
+/// Where `viewer` sees at the query's height: of places `step` apart along each
+/// bearing, those in range and view for which `clear` says nothing is in the
+/// way, joined up.
+pub fn area(viewer: &Actor, query: sdk::AreaQuery, mut clear: impl FnMut([f32; 3]) -> bool) -> Vec<sdk::AreaSpan> {
+    let or = |value: f32, default: f32| if value > 0.0 { value } else { default };
+    let limit = match (query.range > 0.0, viewer.view_distance > 0.0) {
+        (true, true) => query.range.min(viewer.view_distance),
+        (true, false) => query.range,
+        (false, true) => viewer.view_distance,
+        (false, false) => 3000.0,
+    };
+    let degrees = or(query.degrees, 3.0).max(360.0 / MOST_BEARINGS as f32);
+    let step = or(query.step, 50.0).max(limit / MOST_STEPS as f32);
+    let bearings = (360.0 / degrees).round() as usize;
+    let apart = 360.0 / bearings as f32;
+    let look_yaw = viewer.look[1];
+    // the middle bearing is where it looks
+    let first = -((bearings / 2) as isize);
+    let all = sdk::SIGHT_IN_RANGE | sdk::SIGHT_IN_VIEW;
+    let mut spans = Vec::new();
+    for bearing in first..first + bearings as isize {
+        let yaw = wrapped(look_yaw + bearing as f32 * apart);
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        let mut open: Option<sdk::AreaSpan> = None;
+        for place in 1..=(limit / step) as usize {
+            let out = place as f32 * step;
+            let point = [viewer.eye[0] + out * cos, viewer.eye[1] + out * sin, query.height];
+            if geometry(viewer, point).flags & all == all && clear(point) {
+                // each place stands for the ground halfway to its neighbours
+                let to = (out + step / 2.0).min(limit);
+                open.get_or_insert(sdk::AreaSpan { yaw, from: out - step / 2.0, to }).to = to;
+            } else {
+                spans.extend(open.take());
+            }
+        }
+        spans.extend(open);
+    }
+    spans
+}
+
 /// The points of an actor looked at: its eyes, then its middle.
 fn points(target: &Actor) -> [[f32; 3]; 2] {
     [target.eye, target.position]
@@ -122,9 +239,13 @@ fn points(target: &Actor) -> [[f32; 3]; 2] {
 pub struct Reader {
     world: World,
     checked: bool,
+    /// Whether the light can be asked for.
+    lit: bool,
     /// What was found in a frame, so that asking about one pair after another
     /// reads the level once.
     seen: Option<(u32, Vec<Found>)>,
+    /// The level's lights as of a frame, found likewise.
+    shining: Option<(u32, Vec<Light>)>,
 }
 
 // The pointers are only followed on the game's thread.
@@ -138,7 +259,9 @@ fn reading<R>(with: impl FnOnce(&mut Reader) -> R) -> Option<R> {
     let mut reader = crate::lock(&READER);
     let reader = reader.get_or_insert_with(|| {
         let found = World::find().map(|world| {
-            Reader { world, checked: signature::locate(FAST_TRACE).is_ok(), seen: None }
+            let checked = signature::locate(FAST_TRACE).is_ok();
+            let lit = signature::locate(LUMINOSITY).is_ok();
+            Reader { world, checked, lit, seen: None, shining: None }
         });
         if let Err(message) = &found {
             crate::log(&format!("the level cannot be read: {message}"));
@@ -169,6 +292,66 @@ pub unsafe fn sight(viewer: u32, target: u32) -> Option<sdk::Sight> {
     })?
 }
 
+/// Where the actor `viewer` sees, at the query's height. None when it is not
+/// there, or what is in the way cannot be asked of this version of the game.
+///
+/// # Safety
+/// Only on the game's thread.
+pub unsafe fn view_area(viewer: u32, query: sdk::AreaQuery) -> Option<Vec<sdk::AreaSpan>> {
+    reading(|r| {
+        let found = r.now();
+        let viewer = found.iter().find(|f| f.actor.id == viewer)?;
+        if !r.checked {
+            return None;
+        }
+        if viewer.actor.flags & (sdk::ACTOR_DOWN | sdk::ACTOR_OFF) != 0 {
+            return Some(Vec::new());
+        }
+        let eye = viewer.actor.eye;
+        // the light a place must have, and who sees it regardless
+        let need = match query.light {
+            light if light > 0.0 => Some((light, None)),
+            light if light < 0.0 => None,
+            _ => viewer.dark.map(|dark| (dark.below, Some(dark))),
+        };
+        if need.is_some() && !r.lit {
+            return None;
+        }
+        let lights = if need.is_some() { r.lights_now(&found) } else { Vec::new() };
+        Some(area(&viewer.actor, query, |point| {
+            r.clear(viewer.object, eye, point, std::ptr::null())
+                && need.is_none_or(|(below, dark)| {
+                    dark.is_some_and(|dark| dark.close_to(&viewer.actor, point))
+                        || r.light(&found, &lights, point).is_some_and(|light| light >= below)
+                })
+        }))
+    })?
+}
+
+/// The light at a point. None outside a mission, or when it cannot be asked of
+/// this version of the game.
+///
+/// # Safety
+/// Only on the game's thread.
+pub unsafe fn light_at(point: [f32; 3]) -> Option<f32> {
+    reading(|r| {
+        let found = r.now();
+        if !r.lit {
+            return None;
+        }
+        let lights = r.lights_now(&found);
+        r.light(&found, &lights, point)
+    })?
+}
+
+/// The light on a player or guard.
+///
+/// # Safety
+/// Only on the game's thread.
+pub unsafe fn actor_light(actor: u32) -> Option<f32> {
+    reading(|r| r.now().iter().find(|f| f.actor.id == actor)?.light)?
+}
+
 /// What each actor sees of the players and guards, by their ids.
 ///
 /// # Safety
@@ -182,7 +365,8 @@ pub unsafe fn everything() -> Vec<(Actor, Vec<u32>)> {
             .iter()
             .map(|viewer| {
                 let sees = found.iter().filter(watched).filter(|target| {
-                    target.object != viewer.object && r.seen(viewer, target).flags & all == all
+                    target.object != viewer.object
+                        && r.seen(viewer, target).flags & (all | sdk::SIGHT_DARK) == all
                 });
                 (viewer.actor.clone(), sees.map(|target| target.actor.id).collect())
             })
@@ -198,9 +382,24 @@ impl Reader {
         match &self.seen {
             Some((when, found)) if *when == frame => found.clone(),
             _ => {
-                let found = self.found();
+                let mut found = self.found();
+                self.lit_guards(&mut found);
                 self.seen = Some((frame, found.clone()));
                 found
+            }
+        }
+    }
+
+    /// The game keeps the light on a player, but not on a guard who is far from
+    /// them, so a guard's is worked out where they stand.
+    unsafe fn lit_guards(&mut self, found: &mut [Found]) {
+        if !self.lit {
+            return;
+        }
+        let lights = self.lights_now(found);
+        for i in 0..found.len() {
+            if found[i].actor.kind == sdk::ACTOR_GUARD {
+                found[i].light = self.light(found, &lights, found[i].actor.position).or(found[i].light);
             }
         }
     }
@@ -223,7 +422,68 @@ impl Reader {
         if viewer.actor.flags & (sdk::ACTOR_DOWN | sdk::ACTOR_OFF) == 0 {
             sight.flags |= sdk::SIGHT_AWAKE;
         }
+        if let (Some(dark), Some(light)) = (viewer.dark, target.light) {
+            if light < dark.below && !dark.close_to(&viewer.actor, target.actor.position) {
+                sight.flags |= sdk::SIGHT_DARK;
+            }
+        }
         sight
+    }
+
+    /// The light at a point, with the zone's own light taken from whoever is
+    /// nearest to it.
+    unsafe fn light(&self, found: &[Found], lights: &[Light], point: [f32; 3]) -> Option<f32> {
+        let away = |p: [f32; 3]| (0..3).map(|i| (p[i] - point[i]).powi(2)).sum::<f32>();
+        let nearest = found
+            .iter()
+            .filter(|f| f.light.is_some())
+            .min_by(|a, b| away(a.actor.position).total_cmp(&away(b.actor.position)))?;
+        let level = pointer(nearest.object, XLEVEL);
+        if level.is_null() {
+            return None;
+        }
+        let near: Vec<*const u8> =
+            lights.iter().filter(|l| away(l.place) <= l.reach * l.reach).map(|l| l.object).collect();
+        // the engine takes a light out of the array only when it is not one, and
+        // these all are
+        let mut array = Lights { data: near.as_ptr(), len: near.len() as u32, room: near.len() as u32 };
+        let ask: LightFn = std::mem::transmute(pointer(pointer(level, 0), POINT_LIGHT));
+        Some(ask(level, &point, &mut array, &nearest.ambient, std::ptr::null()))
+    }
+
+    /// The lights as of this frame.
+    unsafe fn lights_now(&mut self, found: &[Found]) -> Vec<Light> {
+        let frame = crate::draw::frames();
+        match &self.shining {
+            Some((when, lights)) if *when == frame => lights.clone(),
+            _ => {
+                let lights = self.lights(found);
+                self.shining = Some((frame, lights.clone()));
+                lights
+            }
+        }
+    }
+
+    /// Every light of the level the actors are in.
+    unsafe fn lights(&self, found: &[Found]) -> Vec<Light> {
+        let Some(level) = found.iter().find(|f| f.light.is_some()).map(|f| word(f.object, LEVEL)) else {
+            return Vec::new();
+        };
+        let Some(class) = self.world.number("Light") else { return Vec::new() };
+        World::items(self.world.objects)
+            .iter()
+            .copied()
+            .filter(|&o| !o.is_null() && World::is_a(o, class) && word(o, LEVEL) == level)
+            .filter(|&o| {
+                self.world.flag(o, "bIsLight") && self.world.flag(o, "bIsEchelonLight") && !self.world.flag(o, "bDeleteMe")
+            })
+            .filter_map(|object| {
+                let radius: f32 = self.world.get(object, "DiffuseRadius")?;
+                let spot = self.world.get::<u8>(object, "LightEffect")? == SPOT;
+                let place = self.world.get(object, "Location")?;
+                Some(Light { object, place, reach: if spot { radius * 2.0 } else { radius } })
+            })
+            .collect()
     }
 
     /// Whether nothing but the target is between the two points.
@@ -276,20 +536,24 @@ impl Reader {
 
         let mut found = Vec::new();
         for &object in objects {
-            if object.is_null() || word(object, LEVEL) != level {
+            if object.is_null() {
                 continue;
             }
-            let entry = if World::is_a(object, layout.pawn_class) {
-                if !live(object) {
-                    continue;
-                }
+            // only an actor has a level: reading where it would be in a smaller
+            // object can end outside the game's memory
+            let pawn = World::is_a(object, layout.pawn_class);
+            let sensor = !pawn && World::is_a(object, sensor_class);
+            if !(pawn || sensor) || !live(object) || word(object, LEVEL) != level {
+                continue;
+            }
+            let entry = if pawn {
                 let controller = controllers.iter().find(|c| c.0 == object);
                 let mut pawn = world.pawn(&layout, object, controller.map(|c| c.1), controller.is_some_and(|c| c.2));
                 if controller.is_some_and(|c| Some(c.1) == local) {
                     pawn.actor.flags |= sdk::ACTOR_LOCAL;
                 }
                 pawn
-            } else if World::is_a(object, sensor_class) && live(object) {
+            } else {
                 let is = |class: Option<u32>| class.is_some_and(|class| World::is_a(object, class));
                 let kind = if is(turret_class) {
                     sdk::ACTOR_TURRET
@@ -299,8 +563,6 @@ impl Reader {
                     sdk::ACTOR_SENSOR
                 };
                 world.sensor(&layout, object, kind)
-            } else {
-                continue;
             };
             found.push(entry);
         }
@@ -453,7 +715,17 @@ impl World {
             }
         }
         actor.flags = flags;
-        Found { actor, object: pawn, targeted }
+        let level = self.reference(pawn, "Level");
+        let difficulty = if level.is_null() { None } else { self.get::<u8>(level, "m_eMissionDifficulty") };
+        let goggles = self.flag(pawn, "bUseNightVision") || self.flag(pawn, "bUseThermalVision");
+        Found {
+            actor,
+            object: pawn,
+            targeted,
+            light: self.get(pawn, "LuminosityFactor"),
+            ambient: self.get(pawn, "RelevantAmbientColor").unwrap_or(0),
+            dark: (!player && !goggles).then(|| Dark::of(difficulty.unwrap_or(2))),
+        }
     }
 
     unsafe fn sensor(&self, layout: &Layout, sensor: *const u8, kind: u32) -> Found {
@@ -477,7 +749,7 @@ impl World {
             flags |= sdk::ACTOR_ALERTED;
         }
         actor.flags = flags;
-        Found { actor, object: sensor, targeted }
+        Found { actor, object: sensor, targeted, light: None, ambient: 0, dark: None }
     }
 }
 
@@ -515,6 +787,48 @@ mod tests {
         assert_eq!(flags(&viewer(), [500.0, 510.0, 100.0]), sdk::SIGHT_IN_RANGE, "beyond it");
         assert_eq!(flags(&viewer(), [-500.0, 0.0, 100.0]), sdk::SIGHT_IN_RANGE, "behind");
         assert_eq!(flags(&viewer(), [2000.0, 0.0, 100.0]), sdk::SIGHT_IN_VIEW, "too far");
+    }
+
+    fn query() -> sdk::AreaQuery {
+        sdk::AreaQuery { height: 100.0, degrees: 10.0, step: 100.0, ..sdk::AreaQuery::default() }
+    }
+
+    #[test]
+    fn an_open_area_is_one_stretch_for_each_bearing_in_view() {
+        let spans = area(&viewer(), query(), |_| true);
+        assert_eq!(spans.len(), 9, "-40 to 40 degrees: {spans:?}");
+        assert!(spans.iter().all(|s| s.from == 50.0 && s.to == 1000.0));
+        assert_eq!((spans[0].yaw, spans[8].yaw), (-40.0, 40.0));
+    }
+
+    #[test]
+    fn what_is_in_the_way_splits_or_ends_a_stretch() {
+        // something low from 400 to 600 out, and a wall at 800
+        let spans = area(&viewer(), query(), |p| {
+            let out = p[0].hypot(p[1]);
+            !(350.0..650.0).contains(&out) && out < 750.0
+        });
+        let ahead: Vec<(f32, f32)> = spans.iter().filter(|s| s.yaw == 0.0).map(|s| (s.from, s.to)).collect();
+        assert_eq!(ahead, [(50.0, 350.0), (650.0, 750.0)]);
+    }
+
+    #[test]
+    fn the_floor_close_under_a_lens_is_out_of_view() {
+        let lens = Actor { look: [-45.0, 0.0, 0.0], view_angle: 40.0, view_distance: 0.0, ..viewer() };
+        let spans = area(&lens, sdk::AreaQuery { height: 0.0, range: 1000.0, step: 10.0, ..query() }, |_| true);
+        let ahead = spans.iter().find(|s| s.yaw == 0.0).unwrap();
+        // 100 above the floor, looking from 25 to 65 degrees down
+        assert!((ahead.from - 46.6).abs() < 10.0 && (ahead.to - 214.5).abs() < 10.0, "{ahead:?}");
+    }
+
+    #[test]
+    fn darkness_hides_all_but_what_is_close_in_front() {
+        let dark = Dark::of(2);
+        assert!(dark.close_to(&viewer(), [100.0, 40.0, 100.0]));
+        assert!(!dark.close_to(&viewer(), [100.0, 60.0, 100.0]), "off to the side");
+        assert!(!dark.close_to(&viewer(), [160.0, 0.0, 100.0]), "too far");
+        assert_eq!(Dark::of(1), Dark { below: 32.0, close: 125.0 });
+        assert_eq!(Dark::of(3), Dark { below: 10.0, close: 200.0 });
     }
 
     #[test]

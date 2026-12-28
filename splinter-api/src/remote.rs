@@ -11,7 +11,7 @@ use std::sync::{Mutex, Once};
 use crate::world::actors;
 use crate::input::{self, Key, REMOTE};
 use crate::{draw, hooks, log};
-use splinter_api_sdk::wide;
+use splinter_api_sdk::{self as sdk, wide};
 use std::ffi::c_void;
 use std::io::{BufRead, BufReader, Write};
 use std::mem::ManuallyDrop;
@@ -24,11 +24,13 @@ use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PeekNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
 };
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 enum Command {
     Status,
     Tree,
     World,
+    Area(Wanted),
+    Light([f32; 3]),
     Down(Key),
     Up(Key),
     Tap(Key, u64),
@@ -130,6 +132,18 @@ fn parse(line: &str) -> Result<Command, String> {
         ("status", []) => Command::Status,
         ("tree", []) => Command::Tree,
         ("world", []) => Command::World,
+        ("light", [x, y, z]) => {
+            let number = |word: &str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
+            Command::Light([number(x)?, number(y)?, number(z)?])
+        }
+        ("area", [id, rest @ ..]) if rest.len() <= 4 => {
+            let number = |word: &&str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
+            let rest = rest.iter().map(number).collect::<Result<Vec<f32>, String>>()?;
+            let id = id.parse().map_err(|_| format!("'{id}' is not an id"))?;
+            let at = |i: usize| rest.get(i).copied();
+            let [degrees, step, light] = [1, 2, 3].map(|i| at(i).unwrap_or(0.0));
+            Command::Area(Wanted { id, height: at(0), degrees, step, light })
+        }
         ("down", [k]) => Command::Down(named(k)?),
         ("up", [k]) => Command::Up(named(k)?),
         ("tap", [k]) => Command::Tap(named(k)?, 100),
@@ -281,6 +295,8 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
             return Ok(crate::screen::tree());
         }
         Command::World => return world(),
+        Command::Light(point) => return light(point),
+        Command::Area(wanted) => return area(wanted),
         Command::Job(goal, ms) => {
             let (done, wait) = sync_channel(1);
             automation::submit(REMOTE, goal, ms, move |outcome| {
@@ -318,11 +334,68 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
     Ok(String::new())
 }
 
+/// The view area asked for over remote control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Wanted {
+    id: u32,
+    /// The local player's when not said.
+    height: Option<f32>,
+    degrees: f32,
+    step: f32,
+    light: f32,
+}
+
+type Answer = Result<String, String>;
+
+/// Who waits for a view area.
+static AREA_WANTED: Mutex<Vec<(Wanted, SyncSender<Answer>)>> = Mutex::new(Vec::new());
+
+fn answer_area(wanted: Wanted) -> Answer {
+    let found = unsafe { actors::actors() };
+    let local = found.iter().find(|a| a.flags & sdk::ACTOR_LOCAL != 0);
+    let height = wanted.height.or_else(|| local.map(|a| a.position[2])).ok_or("there is no player")?;
+    let viewer = found.iter().find(|a| a.id == wanted.id).ok_or("no one has that id")?;
+    let Wanted { degrees, step, light, .. } = wanted;
+    let query = sdk::AreaQuery { height, degrees, step, range: 0.0, light };
+    let started = std::time::Instant::now();
+    let spans = unsafe { actors::view_area(wanted.id, query) }.ok_or("the level cannot be asked")?;
+    let took = started.elapsed().as_secs_f64() * 1000.0;
+    let spans: Vec<String> =
+        spans.iter().map(|s| format!("[{:.1},{:.0},{:.0}]", s.yaw, s.from, s.to)).collect();
+    let [x, y, z] = viewer.eye;
+    Ok(format!(
+        r#"{{"eye":[{x:.1},{y:.1},{z:.1}],"height":{height:.1},"ms":{took:.2},"spans":[{}]}}"#,
+        spans.join(",")
+    ))
+}
+
+fn area(wanted: Wanted) -> Answer {
+    let (tell, told) = sync_channel(1);
+    crate::lock(&AREA_WANTED).push((wanted, tell));
+    told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
+}
+
+/// Who waits for the light at a point.
+static LIGHT_WANTED: Mutex<Vec<([f32; 3], SyncSender<Answer>)>> = Mutex::new(Vec::new());
+
+fn light(point: [f32; 3]) -> Answer {
+    let (tell, told) = sync_channel(1);
+    crate::lock(&LIGHT_WANTED).push((point, tell));
+    told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
+}
+
 /// Who waits to be told of the level.
 static WORLD_WANTED: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
 
 /// The level is read on the game's thread.
 extern "system" fn tell_world() {
+    for (point, told) in std::mem::take(&mut *crate::lock(&LIGHT_WANTED)) {
+        let light = unsafe { actors::light_at(point) };
+        let _ = told.send(light.map(|l| format!("{l:.1}")).ok_or_else(|| "the level cannot be asked".into()));
+    }
+    for (wanted, told) in std::mem::take(&mut *crate::lock(&AREA_WANTED)) {
+        let _ = told.send(answer_area(wanted));
+    }
     let wanted = std::mem::take(&mut *crate::lock(&WORLD_WANTED));
     if wanted.is_empty() {
         return;
@@ -345,12 +418,14 @@ fn world_json(actors: &[(actors::Actor, Vec<u32>)]) -> String {
     let each: Vec<String> = actors
         .iter()
         .map(|(a, sees)| {
+            let light = unsafe { actors::actor_light(a.id) };
+            let light = light.map_or("null".into(), |l| format!("{l:.1}"));
             let sees: Vec<String> = sees.iter().map(u32::to_string).collect();
             format!(
                 concat!(
                     r#"{{"name":{},"class":{},"id":{},"kind":"{}","flags":{},"health":{},"position":{},"#,
                     r#""rotation":{},"eye":{},"look":{},"viewAngle":{:.1},"viewAngleVertical":{:.1},"#,
-                    r#""viewDistance":{:.0},"target":{},"sees":[{}]}}"#
+                    r#""viewDistance":{:.0},"light":{},"target":{},"sees":[{}]}}"#
                 ),
                 crate::screen::quoted(&a.name),
                 crate::screen::quoted(&a.class),
@@ -365,6 +440,7 @@ fn world_json(actors: &[(actors::Actor, Vec<u32>)]) -> String {
                 a.view_angle,
                 a.view_angle_vertical,
                 a.view_distance,
+                light,
                 a.target,
                 sees.join(",")
             )

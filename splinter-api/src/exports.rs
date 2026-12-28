@@ -182,3 +182,34 @@ pub unsafe extern "system" fn sight(viewer: u32, target: u32, sight: *mut sdk::S
     *sight = found;
     true
 }
+
+pub unsafe extern "system" fn view_area(
+    viewer: u32,
+    query: *const sdk::AreaQuery,
+    span: sdk::SpanFn,
+    context: *mut c_void,
+) -> bool {
+    if query.is_null() {
+        return false;
+    }
+    let Some(spans) = actors::view_area(viewer, *query) else { return false };
+    for found in &spans {
+        span(context, found);
+    }
+    true
+}
+
+pub unsafe extern "system" fn light_at(point: *const [f32; 3], light: *mut f32) -> bool {
+    if point.is_null() || light.is_null() {
+        return false;
+    }
+    let Some(found) = actors::light_at(*point) else { return false };
+    *light = found;
+    true
+}
+
+pub unsafe extern "system" fn actor_light(actor: u32, light: *mut f32) -> bool {
+    let Some(found) = actors::actor_light(actor).filter(|_| !light.is_null()) else { return false };
+    *light = found;
+    true
+}

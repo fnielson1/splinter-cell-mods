@@ -1,11 +1,12 @@
 //! Writes to WorldTest.log, every few seconds of a mission, where the players,
-//! guards and cameras are and which of them see the local player. It needs
-//! SplinterAPI 1.13.0.
+//! guards and cameras are, which of them see the local player and how much ground
+//! the nearest guard or camera watches at the player's height. It needs
+//! SplinterAPI 1.14.0.
 //!
 //!   cargo build --release -p world-test
 //!   copy the built world_test.dll to System\scripts\WorldTest.asi
 
-use splinter_api_sdk::{load, Files, Kind, SplinterApi, ACTOR_LOCAL};
+use splinter_api_sdk::{load, AreaQuery, AreaSpan, Files, Kind, SplinterApi, ACTOR_LOCAL};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Once, OnceLock};
 
@@ -17,6 +18,12 @@ fn log(message: &str) {
     if let Some(files) = FILES.get() {
         files.log(message);
     }
+}
+
+/// The ground in the stretches of a view area with bearings `degrees` apart, in
+/// square metres.
+fn ground(spans: &[AreaSpan], degrees: f32) -> f32 {
+    spans.iter().map(|s| degrees.to_radians() / 2.0 * (s.to * s.to - s.from * s.from)).sum::<f32>() / 10_000.0
 }
 
 /// Runs once per frame on the game's thread, which is where the level is read.
@@ -44,6 +51,13 @@ extern "system" fn frame() {
             log(&format!("  seen by {} ({:.0} away, {:.0} degrees off)", other.name, sight.distance, sight.angle));
         }
     }
+    let away = |p: [f32; 3]| (0..3).map(|i| (p[i] - me.position[i]).powi(2)).sum::<f32>();
+    let watchers = actors.iter().filter(|a| matches!(a.kind, Kind::Guard | Kind::Camera));
+    let Some(nearest) = watchers.min_by(|a, b| away(a.position).total_cmp(&away(b.position))) else { return };
+    let query = AreaQuery { height: me.position[2], degrees: 3.0, ..AreaQuery::default() };
+    if let Some(spans) = api.view_area(nearest.id, query) {
+        log(&format!("  {} watches {:.0} square metres at this height", nearest.name, ground(&spans, 3.0)));
+    }
 }
 
 /// Called by the ASI loader after it has loaded this file.
@@ -53,7 +67,7 @@ pub extern "system" fn InitializeASI() {
     STARTED.call_once(|| {
         let files = FILES.get_or_init(|| Files::of(InitializeASI as *const ()));
         log("--- WorldTest");
-        match unsafe { load(files, 8) } {
+        match unsafe { load(files, 9) } {
             Ok(api) => {
                 let _ = API.set(api);
                 if !api.on_frame(frame) {
