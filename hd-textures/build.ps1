@@ -45,6 +45,6 @@ Copy-Item (Join-Path $cache 'LICENSE') (Join-Path $folder 'gMod-LICENSE.txt')
     Set-Content (Join-Path $folder 'gMod-SOURCE.txt') -Encoding UTF8
 'Put .zip and .tpf texture packs here. See hdtextures-README.txt in the game folder.' |
     Set-Content (Join-Path $folder 'packs\README.txt') -Encoding UTF8
-foreach ($name in 'README.txt', 'prepare-pack.py', 'gigachad-skip.txt', 'large-address.ps1') {
+foreach ($name in 'README.txt', 'prepare-pack.py', 'upscale-pack.py', 'gigachad-skip.txt', 'displace-skip.txt', 'large-address.ps1') {
     Copy-Item (Join-Path $PSScriptRoot $name) (Join-Path $OutDir "hdtextures-$name")
 }

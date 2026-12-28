@@ -6,6 +6,8 @@
 //! after a map, such as `01_lighthouse`, only while that map is the last one
 //! opened, so that one mission's textures do not take memory from another's.
 
+mod capture;
+
 use splinter_api_sdk::{load, wide, Files};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -201,6 +203,15 @@ pub extern "system" fn InitializeASI() {
         ENABLED.store(files.ini_int("textures", "Enabled", 1) != 0, Relaxed);
         if !api.add_checkbox("HD TEXTURES (NEXT START)", enabled, enabled_changed) {
             log("no checkbox in the settings: see SplinterAPI.log");
+        }
+        // the game's own textures are wanted, so no pack is loaded
+        if files.ini_int("capture", "Enabled", 0) != 0 {
+            let capturing = api.on_map(capture::map_opened) && api.on_texture(capture::texture);
+            return log(if capturing {
+                "capturing textures: packs are off"
+            } else {
+                "cannot capture textures: update SplinterAPI to 1.17.0"
+            });
         }
         if enabled() == 0 {
             return log("off");

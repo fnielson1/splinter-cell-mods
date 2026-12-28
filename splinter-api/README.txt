@@ -35,7 +35,7 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
-For the Steam version of the game. Provides interface 1.11.
+For the Steam version of the game. Provides interface 1.12.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -76,6 +76,14 @@ From 1.15.0 mods can tell whether it is smoke, and nothing else, that keeps one
 from seeing another.
 
 From 1.16.0 mods can be told of the graphics devices the game creates.
+
+From 1.17.0 mods can be given the textures the game loads: each still texture's
+first level, a few seconds after the game has stopped creating them. Nothing is
+hooked unless a mod asks. SplinterAPI.log counts what was given.
+
+From 1.17.0 mods can also move a player or guard to another place. Nothing
+checks that there is room or a floor there. In co-op both copies must make the
+same move at the same moment.
 
 Remote control, on unless you turn it off: lets a program on this PC send
 keyboard and mouse input to the game and take screenshots. Co-op and single

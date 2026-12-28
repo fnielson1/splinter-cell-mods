@@ -8,7 +8,8 @@
 # Commands: status, tree (the screen as JSON, sliders with value, min and max; see GameDriver.psm1),
 # world (the players, guards, cameras and turrets as JSON, with whom each sees),
 # area <id> [height [degrees [step [light]]]] (where that one sees, as [yaw, from, to] from its eye),
-# light <x> <y> <z> (how lit that point is), down <key>, up <key>, tap <key> [ms],
+# light <x> <y> <z> (how lit that point is), teleport <id> <x> <y> <z> (moves a player or guard, not in co-op),
+# down <key>, up <key>, tap <key> [ms],
 # move <dx> <dy> [ms], wait <ms>, shot <file.png>, and to test resyncing in co-op desync total|guard|keep|stop.
 # Held keys are released when this script ends.
 # click, scrollto and waitfor, which take tab-separated fields, are sent by GameDriver.psm1.

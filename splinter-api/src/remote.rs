@@ -38,6 +38,7 @@ enum Command {
     Wait(u64),
     Shot(String),
     Desync(String),
+    Teleport(u32, [f32; 3]),
     Job(Goal, u64),
 }
 
@@ -151,6 +152,11 @@ fn parse(line: &str) -> Result<Command, String> {
         ("move", [x, y]) => Command::Move(distance(x)?, distance(y)?, 0),
         ("move", [x, y, ms]) => Command::Move(distance(x)?, distance(y)?, time(ms)?),
         ("wait", [ms]) => Command::Wait(time(ms)?),
+        ("teleport", [id, x, y, z]) => {
+            let number = |word: &str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
+            let id = id.parse().map_err(|_| format!("'{id}' is not an id"))?;
+            Command::Teleport(id, [number(x)?, number(y)?, number(z)?])
+        }
         ("desync", [what]) => Command::Desync((*what).into()),
         _ => return Err(format!("unknown command '{line}'")),
     })
@@ -295,6 +301,7 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
             return Ok(crate::screen::tree());
         }
         Command::World => return world(),
+        Command::Teleport(id, place) => return teleport(id, place),
         Command::Light(point) => return light(point),
         Command::Area(wanted) => return area(wanted),
         Command::Job(goal, ms) => {
@@ -384,11 +391,28 @@ fn light(point: [f32; 3]) -> Answer {
     told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
 }
 
+/// Who waits for someone to be moved.
+static TELEPORT_WANTED: Mutex<Vec<(u32, [f32; 3], SyncSender<Answer>)>> = Mutex::new(Vec::new());
+
+fn teleport(id: u32, place: [f32; 3]) -> Answer {
+    // only this copy would move
+    if unsafe { crate::coop::find_session() }.is_err() || crate::coop::in_coop() {
+        return Err("not in a co-op game".into());
+    }
+    let (tell, told) = sync_channel(1);
+    crate::lock(&TELEPORT_WANTED).push((id, place, tell));
+    told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
+}
+
 /// Who waits to be told of the level.
 static WORLD_WANTED: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
 
 /// The level is read on the game's thread.
 extern "system" fn tell_world() {
+    for (id, place, told) in std::mem::take(&mut *crate::lock(&TELEPORT_WANTED)) {
+        let moved = unsafe { actors::teleport(id, place) };
+        let _ = told.send(moved.then(String::new).ok_or_else(|| "no player or guard with that id could be moved".into()));
+    }
     for (point, told) in std::mem::take(&mut *crate::lock(&LIGHT_WANTED)) {
         let light = unsafe { actors::light_at(point) };
         let _ = told.send(light.map(|l| format!("{l:.1}")).ok_or_else(|| "the level cannot be asked".into()));
@@ -491,6 +515,8 @@ mod tests {
     #[test]
     fn commands_are_read_and_mistakes_named() {
         assert_eq!(parse("tap w 500\r\n"), Ok(Command::Tap(Key::Board(0x11), 500)));
+        assert_eq!(parse("teleport 7 1 -2.5 300"), Ok(Command::Teleport(7, [1.0, -2.5, 300.0])));
+        assert!(parse("teleport 7 1 2").is_err());
         assert_eq!(parse("move -40 0"), Ok(Command::Move(-40, 0, 0)));
         assert_eq!(parse(r"shot C:\a b\x.bmp"), Ok(Command::Shot(r"C:\a b\x.bmp".into())));
         assert!(parse("down banana").unwrap_err().contains("banana"));

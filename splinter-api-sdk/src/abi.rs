@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 11;
+pub const MINOR: u32 = 12;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -57,6 +57,24 @@ pub type DeviceFn = extern "system" fn(device: *mut std::ffi::c_void);
 /// Takes a mouse movement in the menus and returns the one the cursor gets.
 pub type MouseFn = extern "system" fn(axis: u32, delta: f32) -> f32;
 /// A map was opened. `name` is its file name in lower case, not terminated.
+/// The first level of a texture the game has loaded, as it lies in memory.
+#[repr(C)]
+pub struct TextureInfo {
+    pub width: u32,
+    pub height: u32,
+    /// A D3DFORMAT.
+    pub format: u32,
+    /// Bytes from one row to the next. A compressed format has a row of blocks
+    /// for every four lines.
+    pub pitch: u32,
+    pub rows: u32,
+    /// `pitch * rows` bytes, valid only during the call.
+    pub data: *const u8,
+}
+
+/// Told of each texture, then once with null when there are no more for now.
+pub type TextureFn = unsafe extern "system" fn(texture: *const TextureInfo);
+
 pub type MapFn = unsafe extern "system" fn(name: *const u16, len: usize, mission: u8);
 /// `to` is null when the call has no IPv4 destination. Only `redirectable` ones
 /// can be replaced or copied.
@@ -379,6 +397,11 @@ pub struct Table {
     /// Register when the mod loads: devices created earlier are not told of. False
     /// in Versus, which uses Direct3D 8.
     pub on_device: extern "system" fn(callback: DeviceFn) -> bool,
+    // added in 1.12
+    pub on_texture: extern "system" fn(callback: TextureFn) -> bool,
+    /// Moves a player or guard. False when it is not there, is neither or would
+    /// not move. Only on the game's thread.
+    pub teleport: unsafe extern "system" fn(actor: u32, place: *const [f32; 3]) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot
