@@ -8,6 +8,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
 | [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
 | [cheats](cheats/README.txt) | Cheats switched in the settings; so far invisibility to the guards (co-op and single player) |
+| [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add (co-op and single player) |
 
 ## Install
 
@@ -17,10 +18,11 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.9 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.11 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
+| [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer and gMod. Needs interface 1.11 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
@@ -56,6 +58,7 @@ SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
     ip-overlay        the IP overlay (an .asi plugin)
     menu-mouse        the menu mouse mod (an .asi plugin)
     cheats            the cheats (an .asi plugin)
+    hd-textures       the texture replacer (an .asi plugin)
     examples          mods that only show how, and are not released
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 
@@ -70,7 +73,7 @@ A mod does not hook the game itself. It depends on `splinter-api-sdk`, calls
 and registers what it wants: text panels, frames,
 keyboard capture, network traffic, map changes, what cameras, turrets and lasers see,
 menu mouse movement, settings, or the menus themselves: what is on them, and
-waiting and clicking.
+waiting and clicking, and the game creating its graphics device.
 See `menu-mouse/src/lib.rs` for a small example. `add_checkbox` and `add_button`
 were added in 1.1 and return false on an older SplinterAPI. The interface may
 still change.

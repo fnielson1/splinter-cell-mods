@@ -35,7 +35,7 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
-For the Steam version of the game. Provides interface 1.10.
+For the Steam version of the game. Provides interface 1.11.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -74,6 +74,8 @@ also fixes a crash in some missions when a mod or remote control read the level.
 
 From 1.15.0 mods can tell whether it is smoke, and nothing else, that keeps one
 from seeing another.
+
+From 1.16.0 mods can be told of the graphics devices the game creates.
 
 Remote control, on unless you turn it off: lets a program on this PC send
 keyboard and mouse input to the game and take screenshots. Co-op and single

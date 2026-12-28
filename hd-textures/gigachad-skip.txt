@@ -1,0 +1,15 @@
+# Textures of the Gigachad HD pack, missions 1 to 4, to leave as the game has them.
+7DD07998  # sky: much darker than the game's, its clouds all but gone
+29B3B80A  # poster: a modern photo of a woman in lingerie
+F2380269  # magazines: real covers from recent years
+7C68BD14  # newspapers: real ones
+00705C97  # mission 2: photo of women in underwear
+D68AC9FA  # mission 2: pin-ups
+AD799DA7  # mission 2: pin-ups
+E626E38E  # mission 2: real newspapers
+F67D4366  # mission 3: real newspapers
+EE8F173534F5D04E  # mission 4: real newspaper page
+D957BF088F2E688   # mission 4: photo of someone in underwear
+87703F6CD3D18D3B  # mission 4: real gun magazines
+C083EC79167967C6  # mission 4: real business magazine
+DE7F3610CAC2A66A  # mission 4: real game magazine
