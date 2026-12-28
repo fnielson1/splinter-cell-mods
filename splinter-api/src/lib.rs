@@ -107,6 +107,8 @@ static TABLE: Table = Table {
     input_tap: exports::input_tap,
     input_unfocused: input::input_unfocused,
     coop_desync: exports::coop_desync,
+    read_world: exports::read_world,
+    sight: exports::sight,
 };
 
 /// # Safety

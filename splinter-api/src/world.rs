@@ -4,6 +4,8 @@
 //! where a script variable sits is itself recorded in an object. Characters are
 //! moved with the engine's own functions, so that it keeps track of where they are.
 
+pub mod actors;
+
 use crate::coop;
 use splinter_api_sdk::signature;
 use std::ffi::c_void;

@@ -6,8 +6,9 @@
 //! copy whose window does not have focus.
 
 use crate::automation::{self, Goal, Query};
-use std::sync::mpsc::sync_channel;
-use std::sync::Once;
+use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::{Mutex, Once};
+use crate::world::actors;
 use crate::input::{self, Key, REMOTE};
 use crate::{draw, hooks, log};
 use splinter_api_sdk::wide;
@@ -27,6 +28,7 @@ use windows_sys::Win32::System::Pipes::{
 enum Command {
     Status,
     Tree,
+    World,
     Down(Key),
     Up(Key),
     Tap(Key, u64),
@@ -127,6 +129,7 @@ fn parse(line: &str) -> Result<Command, String> {
     Ok(match (verb, words.as_slice()) {
         ("status", []) => Command::Status,
         ("tree", []) => Command::Tree,
+        ("world", []) => Command::World,
         ("down", [k]) => Command::Down(named(k)?),
         ("up", [k]) => Command::Up(named(k)?),
         ("tap", [k]) => Command::Tap(named(k)?, 100),
@@ -206,6 +209,7 @@ pub fn start(enabled: bool) {
     }
     input::install();
     hook_focus();
+    draw::on_frame(tell_world);
     log(&format!("remote control is on: {name}"));
     let pipe = pipe as usize;
     std::thread::spawn(move || serve(pipe as *mut c_void));
@@ -276,6 +280,7 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
             crate::screen::find_mouse();
             return Ok(crate::screen::tree());
         }
+        Command::World => return world(),
         Command::Job(goal, ms) => {
             let (done, wait) = sync_channel(1);
             automation::submit(REMOTE, goal, ms, move |outcome| {
@@ -311,6 +316,61 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
         Command::Shot(path) => draw::screenshot(path.into())?,
     }
     Ok(String::new())
+}
+
+/// Who waits to be told of the level.
+static WORLD_WANTED: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
+
+/// The level is read on the game's thread.
+extern "system" fn tell_world() {
+    let wanted = std::mem::take(&mut *crate::lock(&WORLD_WANTED));
+    if wanted.is_empty() {
+        return;
+    }
+    let json = world_json(&unsafe { actors::everything() });
+    for told in wanted {
+        let _ = told.send(json.clone());
+    }
+}
+
+fn world() -> Result<String, String> {
+    let (tell, told) = sync_channel(1);
+    crate::lock(&WORLD_WANTED).push(tell);
+    told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())
+}
+
+fn world_json(actors: &[(actors::Actor, Vec<u32>)]) -> String {
+    const KINDS: [&str; 5] = ["player", "guard", "camera", "turret", "sensor"];
+    let numbers = |v: [f32; 3]| format!("[{:.1},{:.1},{:.1}]", v[0], v[1], v[2]);
+    let each: Vec<String> = actors
+        .iter()
+        .map(|(a, sees)| {
+            let sees: Vec<String> = sees.iter().map(u32::to_string).collect();
+            format!(
+                concat!(
+                    r#"{{"name":{},"class":{},"id":{},"kind":"{}","flags":{},"health":{},"position":{},"#,
+                    r#""rotation":{},"eye":{},"look":{},"viewAngle":{:.1},"viewAngleVertical":{:.1},"#,
+                    r#""viewDistance":{:.0},"target":{},"sees":[{}]}}"#
+                ),
+                crate::screen::quoted(&a.name),
+                crate::screen::quoted(&a.class),
+                a.id,
+                KINDS.get(a.kind as usize).unwrap_or(&"sensor"),
+                a.flags,
+                a.health,
+                numbers(a.position),
+                numbers(a.rotation),
+                numbers(a.eye),
+                numbers(a.look),
+                a.view_angle,
+                a.view_angle_vertical,
+                a.view_distance,
+                a.target,
+                sees.join(",")
+            )
+        })
+        .collect();
+    format!("[{}]", each.join(","))
 }
 
 fn status() -> String {
