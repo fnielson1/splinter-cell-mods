@@ -111,7 +111,9 @@ its eye. Walls, smoke and whoever stands in the way cut them short or split them
 It asks the level about many places (15 ms for a long view at the finer
 settings), so ask when you need it rather than every frame.
 
-Sight, both ways, is the game's line check for vision, so smoke blocks it.
+Sight, both ways, is the game's line check for vision, so smoke blocks it. From
+1.10 `SIGHT_SMOKE` in a sight's flags says that smoke alone is in the way, to
+tell it from a wall, which leaves both it and `SIGHT_CLEAR` unset.
 
 Darkness counts as the game's guards have it: one without night or thermal vision
 misses what is under `LIGHT_BARELY` (under 32 on mission difficulty 1) unless it

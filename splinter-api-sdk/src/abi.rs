@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 9;
+pub const MINOR: u32 = 10;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -211,6 +211,8 @@ pub const SIGHT_AWAKE: u32 = 8;
 pub const SIGHT_UNCHECKED: u32 = 16;
 /// The other is in too little light for the viewer to notice. Added in 1.9.
 pub const SIGHT_DARK: u32 = 32;
+/// Only smoke is in the way, so `SIGHT_CLEAR` is not set. Added in 1.10.
+pub const SIGHT_SMOKE: u32 = 64;
 
 /// The levels of light the game rates by, as `light_at` and `actor_light` give
 /// it. Under `LIGHT_BARELY` it counts as invisible. Added in 1.9.

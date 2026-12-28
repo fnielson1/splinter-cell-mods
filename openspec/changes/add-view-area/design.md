@@ -9,6 +9,11 @@
 - Places are a `step` apart, so something thinner than that along a bearing is still caught by the line beyond it, and
   an edge is within half a step.
 
+- Smoke is said to be in the way when the first thing the vision check stops at is a volume owned by an
+  `ESmokeGrenade`, and the check without the vision flag gets through. The two checks alone are not enough: a pipe in
+  Battery stops only the vision one.
+- Something that stops only the vision check, behind a cloud, is not seen: the answer is still smoke.
+
 ## Light
 
 - The light at a point is asked of the level, with the function the game samples a pawn's bones with: the zone's

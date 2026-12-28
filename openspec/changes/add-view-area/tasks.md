@@ -12,3 +12,9 @@
   in the dark
 - [ ] 2.3 Smoke in front of a camera and a turret, glass, and co-op
 - [x] 2.4 Document it, version 1.14.0
+
+## 3. Tell smoke apart
+
+- [x] 3.1 `SIGHT_SMOKE`, interface 1.10, SplinterAPI 1.15.0, with unit tests
+- [x] 3.2 Battery: nothing is hidden by smoke alone before a grenade or after its cloud has gone, and the player's view
+  has hidden ground while it is there

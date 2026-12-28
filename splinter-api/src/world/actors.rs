@@ -19,7 +19,10 @@ const LINE_CHECK: usize = 0xDC;
 /// Pawns, movers, the level and other things, stopping at the first, as the
 /// engine's line check does for its vision trace type. That type is what makes
 /// it ask each thing whether it blocks sight, so that a smoke cloud does.
-const TRACE_FLAGS: u32 = 0x80000 | 0x17 | 0x20;
+const TRACE_FLAGS: u32 = 0x80000 | SOLID_FLAGS;
+/// The same without the vision type, which goes through smoke, and through a
+/// few things that are not smoke, such as a pipe in Battery.
+const SOLID_FLAGS: u32 = 0x17 | 0x20;
 
 /// The engine's reckoning of the light at a point, from the lights it is given
 /// and the zone's own, with a line check from each light for its shadow. Only
@@ -235,6 +238,24 @@ fn points(target: &Actor) -> [[f32; 3]; 2] {
     [target.eye, target.position]
 }
 
+/// The flag for the way to a point: clear, hidden by smoke alone, or neither.
+/// `in_way` gives what a line check with the flags stops at, and `smoke` says
+/// whether that is a smoke cloud.
+fn way<T: Copy>(mut in_way: impl FnMut(u32) -> Option<T>, smoke: impl FnOnce(T) -> bool) -> u32 {
+    match in_way(TRACE_FLAGS) {
+        None => sdk::SIGHT_CLEAR,
+        Some(first) if smoke(first) && in_way(SOLID_FLAGS).is_none() => sdk::SIGHT_SMOKE,
+        Some(_) => 0,
+    }
+}
+
+/// How much of a point is seen, to pick the better of two: what smoke hides
+/// counts for more than what a wall does, and for less than what is clear.
+fn score(flags: u32) -> u32 {
+    let most = sdk::SIGHT_IN_RANGE | sdk::SIGHT_IN_VIEW | sdk::SIGHT_CLEAR;
+    2 * (flags & most).count_ones() + u32::from(flags & sdk::SIGHT_SMOKE != 0)
+}
+
 /// What `World` keeps to read actors.
 pub struct Reader {
     world: World,
@@ -319,7 +340,7 @@ pub unsafe fn view_area(viewer: u32, query: sdk::AreaQuery) -> Option<Vec<sdk::A
         }
         let lights = if need.is_some() { r.lights_now(&found) } else { Vec::new() };
         Some(area(&viewer.actor, query, |point| {
-            r.clear(viewer.object, eye, point, std::ptr::null())
+            r.in_way(viewer.object, eye, point, std::ptr::null(), TRACE_FLAGS).is_none()
                 && need.is_none_or(|(below, dark)| {
                     dark.is_some_and(|dark| dark.close_to(&viewer.actor, point))
                         || r.light(&found, &lights, point).is_some_and(|light| light >= below)
@@ -410,10 +431,10 @@ impl Reader {
             let mut sight = geometry(&viewer.actor, point);
             if !self.checked {
                 sight.flags |= sdk::SIGHT_UNCHECKED;
-            } else if self.clear(viewer.object, viewer.actor.eye, point, target.object) {
-                sight.flags |= sdk::SIGHT_CLEAR;
+            } else {
+                sight.flags |= self.way(viewer.object, viewer.actor.eye, point, target.object);
             }
-            let score = (sight.flags & (sdk::SIGHT_IN_RANGE | sdk::SIGHT_IN_VIEW | sdk::SIGHT_CLEAR)).count_ones();
+            let score = score(sight.flags);
             if best.is_none_or(|(most, _)| score > most) {
                 best = Some((score, sight));
             }
@@ -486,19 +507,41 @@ impl Reader {
             .collect()
     }
 
-    /// Whether nothing but the target is between the two points.
-    unsafe fn clear(&self, source: *const u8, start: [f32; 3], end: [f32; 3], target: *const u8) -> bool {
+    /// What a line check with these flags stops at between the two points,
+    /// apart from the two actors themselves.
+    unsafe fn in_way(
+        &self,
+        source: *const u8,
+        start: [f32; 3],
+        end: [f32; 3],
+        target: *const u8,
+        flags: u32,
+    ) -> Option<*const u8> {
         let level = pointer(source, XLEVEL);
         if level.is_null() {
-            return false;
+            // nothing can be asked, so nothing counts as clear
+            return Some(std::ptr::null());
         }
         let check: LineCheckFn = std::mem::transmute(pointer(pointer(level, 0), LINE_CHECK));
         let mut hit = [0u32; 13];
         hit[9] = 1.0f32.to_bits();
         hit[10] = u32::MAX;
-        check(level, &mut hit, source, &end, &start, TRACE_FLAGS, 0.0, 0.0, 0.0, 0, 0);
+        check(level, &mut hit, source, &end, &start, flags, 0.0, 0.0, 0.0, 0, 0);
         let actor = hit[HIT_ACTOR] as *const u8;
-        actor.is_null() || actor == target || actor == source
+        (!actor.is_null() && actor != target && actor != source).then_some(actor)
+    }
+
+    unsafe fn way(&self, source: *const u8, start: [f32; 3], end: [f32; 3], target: *const u8) -> u32 {
+        way(|flags| self.in_way(source, start, end, target, flags), |first| self.is_smoke(first))
+    }
+
+    /// Whether it is the volume a smoke grenade sizes with its cloud.
+    unsafe fn is_smoke(&self, actor: *const u8) -> bool {
+        if actor.is_null() {
+            return false;
+        }
+        let owner = self.world.reference(actor, "Owner");
+        !owner.is_null() && self.world.number("ESmokeGrenade").is_some_and(|class| World::is_a(owner, class))
     }
 
     unsafe fn found(&mut self) -> Vec<Found> {
@@ -829,6 +872,23 @@ mod tests {
         assert!(!dark.close_to(&viewer(), [160.0, 0.0, 100.0]), "too far");
         assert_eq!(Dark::of(1), Dark { below: 32.0, close: 125.0 });
         assert_eq!(Dark::of(3), Dark { below: 10.0, close: 200.0 });
+    }
+
+    #[test]
+    fn smoke_is_said_only_when_it_alone_is_in_the_way() {
+        let smoke = |hit| hit == "smoke";
+        let vision = |hit| move |flags| (flags == TRACE_FLAGS).then_some(hit);
+        assert_eq!(way(|_| None::<&str>, smoke), sdk::SIGHT_CLEAR);
+        assert_eq!(way(vision("smoke"), smoke), sdk::SIGHT_SMOKE);
+        assert_eq!(way(vision("pipe"), smoke), 0, "stops sight but is not smoke");
+        assert_eq!(way(|flags| Some(if flags == TRACE_FLAGS { "smoke" } else { "wall" }), smoke), 0);
+    }
+
+    #[test]
+    fn a_clear_point_wins_over_one_in_smoke_and_that_over_one_behind_a_wall() {
+        let seen = sdk::SIGHT_IN_RANGE | sdk::SIGHT_IN_VIEW;
+        assert!(score(seen | sdk::SIGHT_CLEAR) > score(seen | sdk::SIGHT_SMOKE));
+        assert!(score(seen | sdk::SIGHT_SMOKE) > score(seen));
     }
 
     #[test]

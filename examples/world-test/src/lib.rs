@@ -1,12 +1,12 @@
 //! Writes to WorldTest.log, every few seconds of a mission, where the players,
 //! guards and cameras are, which of them see the local player and how much ground
 //! the nearest guard or camera watches at the player's height. It needs
-//! SplinterAPI 1.14.0.
+//! SplinterAPI 1.15.0.
 //!
 //!   cargo build --release -p world-test
 //!   copy the built world_test.dll to System\scripts\WorldTest.asi
 
-use splinter_api_sdk::{load, AreaQuery, AreaSpan, Files, Kind, SplinterApi, ACTOR_LOCAL};
+use splinter_api_sdk::{load, AreaQuery, AreaSpan, Files, Kind, SplinterApi, ACTOR_LOCAL, SIGHT_SMOKE};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Once, OnceLock};
 
@@ -49,6 +49,8 @@ extern "system" fn frame() {
         let Some(sight) = api.sight(other.id, me.id) else { continue };
         if sight.seen() {
             log(&format!("  seen by {} ({:.0} away, {:.0} degrees off)", other.name, sight.distance, sight.angle));
+        } else if sight.flags & SIGHT_SMOKE != 0 {
+            log(&format!("  only smoke between {} and you ({:.0} away)", other.name, sight.distance));
         }
     }
     let away = |p: [f32; 3]| (0..3).map(|i| (p[i] - me.position[i]).powi(2)).sum::<f32>();
@@ -67,7 +69,7 @@ pub extern "system" fn InitializeASI() {
     STARTED.call_once(|| {
         let files = FILES.get_or_init(|| Files::of(InitializeASI as *const ()));
         log("--- WorldTest");
-        match unsafe { load(files, 9) } {
+        match unsafe { load(files, 10) } {
             Ok(api) => {
                 let _ = API.set(api);
                 if !api.on_frame(frame) {
