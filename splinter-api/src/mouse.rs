@@ -22,9 +22,10 @@ static MODS: Callbacks<MouseFn> = Callbacks::new();
 type MoveCursor = unsafe extern "thiscall" fn(*mut c_void, u32, f32) -> u32;
 static MOVE_CURSOR: AtomicUsize = AtomicUsize::new(0);
 
-pub extern "system" fn on_mouse(callback: MouseFn) -> bool {
+/// Hooks the handler, once.
+pub fn install() -> bool {
     static HOOKED: OnceLock<bool> = OnceLock::new();
-    let hooked = *HOOKED.get_or_init(|| match unsafe { hook() } {
+    *HOOKED.get_or_init(|| match unsafe { hook() } {
         Ok(()) => {
             log("mouse hook: the menu cursor");
             true
@@ -33,7 +34,11 @@ pub extern "system" fn on_mouse(callback: MouseFn) -> bool {
             log(&format!("menu mouse movement is unavailable: {message}"));
             false
         }
-    });
+    })
+}
+
+pub extern "system" fn on_mouse(callback: MouseFn) -> bool {
+    let hooked = install();
     if hooked {
         MODS.add(callback);
     }
@@ -57,5 +62,8 @@ unsafe extern "thiscall" fn move_cursor(this: *mut c_void, key: u32, mut delta: 
         }
     }
     let original: MoveCursor = std::mem::transmute(MOVE_CURSOR.load(Relaxed));
-    original(this, key, delta)
+    let before = crate::screen::cursors();
+    let result = original(this, key, delta);
+    crate::screen::mouse_moved(&before);
+    result
 }

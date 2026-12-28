@@ -272,7 +272,10 @@ fn pause(ms: u64, file: &std::fs::File) -> Result<(), String> {
 fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
     match command {
         Command::Status => return Ok(status()),
-        Command::Tree => return Ok(crate::screen::tree()),
+        Command::Tree => {
+            crate::screen::find_mouse();
+            return Ok(crate::screen::tree());
+        }
         Command::Job(goal, ms) => {
             let (done, wait) = sync_channel(1);
             automation::submit(REMOTE, goal, ms, move |outcome| {

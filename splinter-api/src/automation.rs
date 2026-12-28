@@ -193,11 +193,36 @@ fn wait_control<G: Game>(game: &mut G, end: u64, query: &Query) -> Result<Contro
 /// How far from the wanted place will do.
 const NEAR: i32 = 4;
 
+fn place(at: (u32, u32)) -> [i32; 2] {
+    [at.0 as i32, at.1 as i32]
+}
+
+/// How long the cursor has to stay put to have stopped.
+const STILL: u64 = 150;
+
+/// Where the cursor is once it has stopped. In a mission it moves some frames
+/// after the mouse did, so this also gives it time to leave `from`.
+fn stopped<G: Game>(game: &mut G, from: [i32; 2]) -> [i32; 2] {
+    let started = game.now();
+    let (mut at, mut since) = (from, started);
+    loop {
+        game.sleep(25);
+        let (now, time) = (place(game.cursor()), game.now());
+        if now != at {
+            (at, since) = (now, time);
+        }
+        // at an edge it does not leave at all
+        let still = time - since >= STILL && (at != from || time - started >= 500);
+        if still || time - started >= 2000 {
+            return at;
+        }
+    }
+}
+
 /// A movement does not move the cursor by as much, so this looks where it got
 /// to and moves again.
 fn steer<G: Game>(game: &mut G, to: (u32, u32)) -> Result<(), String> {
     let to = [to.0 as i32, to.1 as i32];
-    let place = |p: (u32, u32)| [p.0 as i32, p.1 as i32];
     let mut gain = [1.0f32; 2];
     for _ in 0..25 {
         let at = place(game.cursor());
@@ -212,8 +237,7 @@ fn steer<G: Game>(game: &mut G, to: (u32, u32)) -> Result<(), String> {
             game.move_mouse(part(by[0]), part(by[1]));
             game.sleep(10);
         }
-        game.sleep(60);
-        let now = place(game.cursor());
+        let now = stopped(game, at);
         for axis in 0..2 {
             if by[axis].abs() >= 20 && now[axis] != at[axis] {
                 gain[axis] = ((now[axis] - at[axis]) as f32 / by[axis] as f32).clamp(0.2, 5.0);
@@ -246,8 +270,10 @@ pub fn run<G: Game>(game: &mut G, goal: &Goal, timeout: u64) -> Result<Option<Co
         Goal::Control(query) => wait_control(game, end, query).map(Some),
         Goal::Click(query) => {
             let control = wait_control(game, end, query)?;
-            // a little way in from the top left corner
-            steer(game, (control.x + 12, control.y + 7))?;
+            // a little way in from the top left corner. A list row takes the
+            // mouse some pixels below where it says it starts, so its middle
+            let down = if control.kind == "item" { 13 } else { 7 };
+            steer(game, (control.x + 12, control.y + down))?;
             tap(game, Key::Button(0), 100)?;
             Ok(Some(control))
         }
@@ -269,6 +295,7 @@ struct Live {
 
 impl Game for Live {
     fn tree(&mut self) -> Tree {
+        screen::find_mouse();
         screen::read()
     }
 
@@ -367,6 +394,9 @@ mod tests {
         clicked: Vec<(i32, i32)>,
         unfocused: bool,
         wheeled: Vec<bool>,
+        /// How long after the mouse the cursor moves.
+        lag: u64,
+        moving: Vec<(u64, i32, i32)>,
     }
 
     impl Game for Fake {
@@ -376,11 +406,16 @@ mod tests {
         }
 
         fn cursor(&mut self) -> (u32, u32) {
+            let now = self.now;
+            for &(_, x, y) in self.moving.iter().filter(|m| m.0 <= now) {
+                self.cursor = (self.cursor.0 + x, self.cursor.1 + y);
+            }
+            self.moving.retain(|m| m.0 > now);
             (self.cursor.0 as u32, self.cursor.1 as u32)
         }
 
         fn move_mouse(&mut self, x: i32, y: i32) {
-            self.cursor = (self.cursor.0 + x / 2, self.cursor.1 + y / 2);
+            self.moving.push((self.now + self.lag, x / 2, y / 2));
         }
 
         fn key(&mut self, _: Key, down: bool) -> bool {
@@ -432,6 +467,22 @@ mod tests {
         let [(x, y)] = game.clicked[..] else { panic!("{:?}", game.clicked) };
         assert!((x - 72).abs() <= NEAR && (y - 247).abs() <= NEAR, "{x},{y}");
         assert!(game.now >= 3000);
+    }
+
+    #[test]
+    fn clicks_when_the_cursor_moves_late() {
+        let mut game = Fake { lag: 130, controls: vec![button("MAP")], ..Fake::default() };
+        run(&mut game, &Goal::Click(text("MAP")), 10_000).unwrap();
+        let [(x, y)] = game.clicked[..] else { panic!("{:?}", game.clicked) };
+        assert!((x - 72).abs() <= NEAR && (y - 247).abs() <= NEAR, "{x},{y}");
+    }
+
+    #[test]
+    fn a_list_row_is_clicked_in_its_middle() {
+        let mut game = Fake { controls: vec![Control { kind: "item", ..button("MAP") }], ..Fake::default() };
+        run(&mut game, &Goal::Click(text("MAP")), 10_000).unwrap();
+        let [(_, y)] = game.clicked[..] else { panic!("{:?}", game.clicked) };
+        assert!((y - 253).abs() <= NEAR, "{y}");
     }
 
     #[test]
