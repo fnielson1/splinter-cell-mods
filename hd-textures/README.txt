@@ -42,6 +42,36 @@ which leaves out mission 1's sky, which is far darker than the game's, and the
 poster, magazines and newspapers it swaps for modern photos. At full size mission
 1's pack crashes the game on the Lighthouse mission.
 
+Saving the game's textures
+--------------------------
+To make a pack of your own, set Enabled=1 under [capture] in
+System\scripts\HDTextures.ini and start the game on a mission:
+    splintercell3.exe 05_Displace01
+A few seconds after the level has loaded, its textures are in
+System\scripts\HDTextures\captured\<map>, named by the IDs texture packs use.
+HDTextures.log says how many. No pack is loaded while capture is on; set it back
+to 0 afterwards. Needs SplinterAPI 1.17.0.
+
+Making a pack from them
+-----------------------
+With Python (python.org) and Pillow (pip install pillow), in the game folder:
+    python hdtextures-upscale-pack.py System\scripts\HDTextures\captured\05_displace01
+        -o System\scripts\HDTextures\packs\05_displace01\upscaled.zip
+        --skip hdtextures-displace-skip.txt
+        --sheet before-after.png
+(on one line). It enlarges the textures 4 times, up to 2048, with Real-ESRGAN
+(https://github.com/xinntao/Real-ESRGAN, BSD 3-Clause), which needs a graphics
+card with Vulkan. The first run downloads it, 43 MB, into a realesrgan folder
+next to the script. It takes several minutes.
+
+Only the game's artwork (its DXT1 and DXT3 textures) is enlarged: the rest
+holds lighting tables, fonts, effects and the interface. Maps of surface shape,
+plain colours and tiny images are left out too. Look through the before-after pictures and put the names of any that look
+wrong in a file, one a line, then run again with --skip <that file>. --limit
+sets the most memory the pack's textures may take, 400 MB by default.
+
+A pack made this way is made of the game's art: keep it to yourself.
+
 Switching
 ---------
 HD TEXTURES under Settings > Controls switches the packs on and off from the next
@@ -54,7 +84,7 @@ player does not need this mod. Does not work in Versus.
 Uninstall by deleting these from the game folder:
   System\scripts\HDTextures.asi, HDTextures.ini, HDTextures.log and the
   HDTextures folder
-  hdtextures-*.*
+  hdtextures-*.* and the realesrgan folder
 
 Troubleshooting: HDTextures.log records the packs found and loaded, and warns
 when the game is still limited to 2 GB. SplinterAPI.log records the game creating

@@ -139,6 +139,7 @@ unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kin
             note_size(params);
             hook_vtable(*out, api.present, hook_present as *const (), &ORIG_PRESENT);
             hook_vtable(*out, api.reset, hook_reset as *const (), &ORIG_RESET);
+            crate::textures::device_created(*out);
             for callback in DEVICE_CALLBACKS.all() {
                 callback(*out);
             }
@@ -163,6 +164,7 @@ unsafe extern "system" fn hook_present(device: *mut c_void, src: Ptr, dst: Ptr, 
     if !window.is_null() {
         WINDOW.store(window as usize, Relaxed);
     }
+    crate::textures::frame();
     take_screenshot(device);
     let original: Present = std::mem::transmute(ORIG_PRESENT.load(Relaxed));
     original(device, src, dst, window, dirty)

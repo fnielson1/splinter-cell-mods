@@ -164,6 +164,13 @@ impl SplinterApi {
         unsafe { ((*self.0).on_network)(send, receive, connect) }
     }
 
+    /// Gives each still texture the game loads, a few seconds after it has
+    /// stopped creating them, on its thread. Register before the game starts its
+    /// graphics. False in Versus, or before 1.12.
+    pub fn on_texture(self, callback: TextureFn) -> bool {
+        self.has(12) && unsafe { ((*self.0).on_texture)(callback) }
+    }
+
     pub fn on_map(self, callback: MapFn) -> bool {
         unsafe { ((*self.0).on_map)(callback) }
     }

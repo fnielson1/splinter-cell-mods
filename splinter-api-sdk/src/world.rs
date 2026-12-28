@@ -104,6 +104,19 @@ impl SplinterApi {
         Some(actors)
     }
 
+    /// Moves the player or guard with the id `actor` so that the middle of them
+    /// is at `place`, which is what `actors` gives as their position. It does
+    /// not check that there is room or a floor there: a wall can trap them and a
+    /// drop can kill them, so give a place someone has stood. They keep their
+    /// facing. False when no player or guard has that id or the game would not
+    /// move them, and before 1.12. Call it on the game's thread.
+    ///
+    /// In co-op both copies must make the same move at the same point of the
+    /// simulation, as from `add_shared_flag`'s `apply`, or the session ends.
+    pub fn teleport(self, actor: u32, place: [f32; 3]) -> bool {
+        self.has(12) && unsafe { ((*self.table()).teleport)(actor, &place) }
+    }
+
     /// How the actor with the id `viewer` sees the one with the id `target`.
     /// None when either is not there, and before 1.8. Call it on the game's
     /// thread.

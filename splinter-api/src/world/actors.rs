@@ -300,6 +300,27 @@ pub unsafe fn actors() -> Vec<Actor> {
     reading(|r| r.now().iter().map(|f| f.actor.clone()).collect()).unwrap_or_default()
 }
 
+/// Moves the player or guard `id` so that the middle of them is at `place`.
+/// False when no player or guard has that id, the place is not numbers or the
+/// game would not move them.
+///
+/// # Safety
+/// Only on the game's thread.
+pub unsafe fn teleport(id: u32, place: [f32; 3]) -> bool {
+    if !place.iter().all(|c| c.is_finite()) {
+        return false;
+    }
+    reading(|r| {
+        let moving = |f: &Found| f.actor.id == id && matches!(f.actor.kind, sdk::ACTOR_PLAYER | sdk::ACTOR_GUARD);
+        let Some(object) = r.now().iter().find(|f| moving(f)).map(|f| f.object) else { return false };
+        let moved = (r.world.set_location)(object.cast_mut(), &place, 1) != 0;
+        // what was read this frame has the old place
+        r.seen = None;
+        moved
+    })
+    .unwrap_or(false)
+}
+
 /// How the actor `viewer` sees the actor `target`. None when either is not there.
 ///
 /// # Safety

@@ -27,6 +27,7 @@ mod resync;
 mod screen;
 mod shared;
 mod sight;
+mod textures;
 mod world;
 
 use splinter_api_sdk::*;
@@ -113,6 +114,8 @@ static TABLE: Table = Table {
     light_at: exports::light_at,
     actor_light: exports::actor_light,
     on_device: draw::on_device,
+    on_texture: textures::on_texture,
+    teleport: exports::teleport,
 };
 
 /// # Safety

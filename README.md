@@ -8,7 +8,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
 | [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
 | [cheats](cheats/README.txt) | Cheats switched in the settings; so far invisibility to the guards (co-op and single player) |
-| [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add (co-op and single player) |
+| [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add or make from its own (co-op and single player) |
 
 ## Install
 
@@ -18,11 +18,11 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.11 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.12 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
-| [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer and gMod. Needs interface 1.11 |
+| [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
