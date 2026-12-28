@@ -17,7 +17,7 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.8 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.9 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
@@ -103,9 +103,26 @@ From 1.8 a mod can read the level: `api.actors()` lists the players, guards,
 cameras and turrets with their position, facing, eye and view angles, and
 `api.sight(viewer, target)` says whether one is within another's view with
 nothing in the way. Call both on the game's thread, as from `on_frame`. In co-op
-both copies list both players, and `ACTOR_LOCAL` marks this copy's own. Sight is
-geometry only, not light or how long a guard takes to notice.
-`examples/world-test` writes who sees you.
+both copies list both players, and `ACTOR_LOCAL` marks this copy's own.
+
+From 1.9 `api.view_area(viewer, query)` says where one sees on the flat at the
+height you name, such as a player's: stretches `from`..`to` along bearings from
+its eye. Walls, smoke and whoever stands in the way cut them short or split them.
+It asks the level about many places (15 ms for a long view at the finer
+settings), so ask when you need it rather than every frame.
+
+Sight, both ways, is the game's line check for vision, so smoke blocks it.
+
+Darkness counts as the game's guards have it: one without night or thermal vision
+misses what is under `LIGHT_BARELY` (under 32 on mission difficulty 1) unless it
+is within 125 to 200 units, by difficulty, and 25 degrees of where the guard
+faces. `seen()` and a guard's area follow that; cameras, turrets and players are
+not limited. `AreaQuery::light` asks otherwise: a least level of light for any
+viewer, or below 0 to leave light out. `api.light_at(point)` and
+`api.actor_light(id)` give the light itself, from the game's own reckoning with
+shadows. How long a guard takes to notice is not considered.
+`examples/world-test` writes who sees you and how much ground a neighbour
+watches.
 
 Settings appear under Settings > Controls in the order they are added:
 

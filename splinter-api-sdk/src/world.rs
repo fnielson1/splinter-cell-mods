@@ -43,12 +43,12 @@ impl WorldActor {
 }
 
 impl Sight {
-    /// Whether the viewer sees it by the game's geometry: awake, near enough,
-    /// within its view and nothing in the way. A guard may still miss what is in
-    /// the dark; `WorldActor::target` says whom it has noticed.
+    /// Whether the viewer sees it: awake, near enough, within its view, nothing
+    /// in the way and, from 1.9, not too dark for it. How long a guard takes to
+    /// notice is left out; `WorldActor::target` says whom it has noticed.
     pub fn seen(&self) -> bool {
         const ALL: u32 = SIGHT_AWAKE | SIGHT_IN_RANGE | SIGHT_IN_VIEW | SIGHT_CLEAR;
-        self.flags & ALL == ALL
+        self.flags & (ALL | SIGHT_DARK) == ALL
     }
 }
 
@@ -87,6 +87,10 @@ unsafe extern "system" fn add_actor(context: *mut c_void, actor: *const abi::Act
     });
 }
 
+unsafe extern "system" fn add_span(context: *mut c_void, span: *const AreaSpan) {
+    (*context.cast::<Vec<AreaSpan>>()).push(*span);
+}
+
 impl SplinterApi {
     /// Who and what is in the level now: empty outside a mission, None before
     /// 1.8. Call it on the game's thread, as from `on_frame`. It reads afresh
@@ -109,5 +113,42 @@ impl SplinterApi {
         }
         let mut sight = Sight::default();
         unsafe { ((*self.table()).sight)(viewer, target, &mut sight) }.then_some(sight)
+    }
+
+    /// Where the actor with the id `viewer` sees at one height, with walls,
+    /// smoke and whoever else is in the way, as stretches along bearings from
+    /// its eye. Empty when it is down or switched off; None when it is not
+    /// there, and before 1.9. Call it on the game's thread. It asks the level
+    /// about many places, so ask when you need it rather than every frame.
+    pub fn view_area(self, viewer: u32, query: AreaQuery) -> Option<Vec<AreaSpan>> {
+        if !self.has(9) {
+            return None;
+        }
+        let mut spans = Vec::new();
+        let context = (&mut spans as *mut Vec<AreaSpan>).cast();
+        unsafe { ((*self.table()).view_area)(viewer, &query, add_span, context) }.then_some(spans)
+    }
+
+    /// The light at a point, from 0 up, on the scale of `LIGHT_BARELY` and the
+    /// others: the game's own reckoning, with shadows. None outside a mission,
+    /// and before 1.9. Call it on the game's thread.
+    pub fn light_at(self, point: [f32; 3]) -> Option<f32> {
+        if !self.has(9) {
+            return None;
+        }
+        let mut light = 0.0;
+        unsafe { ((*self.table()).light_at)(&point, &mut light) }.then_some(light)
+    }
+
+    /// The light on the player or guard with that id. A player's is the game's
+    /// own, which its stealth meter shows; a guard's is worked out where they
+    /// stand, as the game stops keeping it for those far away. None before 1.9.
+    /// Call it on the game's thread.
+    pub fn actor_light(self, actor: u32) -> Option<f32> {
+        if !self.has(9) {
+            return None;
+        }
+        let mut light = 0.0;
+        unsafe { ((*self.table()).actor_light)(actor, &mut light) }.then_some(light)
     }
 }

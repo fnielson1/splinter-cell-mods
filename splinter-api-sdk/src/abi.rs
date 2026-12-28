@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 8;
+pub const MINOR: u32 = 9;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -209,6 +209,15 @@ pub const SIGHT_CLEAR: u32 = 4;
 pub const SIGHT_AWAKE: u32 = 8;
 /// What is in the way could not be asked of this version of the game.
 pub const SIGHT_UNCHECKED: u32 = 16;
+/// The other is in too little light for the viewer to notice. Added in 1.9.
+pub const SIGHT_DARK: u32 = 32;
+
+/// The levels of light the game rates by, as `light_at` and `actor_light` give
+/// it. Under `LIGHT_BARELY` it counts as invisible. Added in 1.9.
+pub const LIGHT_BARELY: f32 = 10.0;
+pub const LIGHT_PARTIALLY: f32 = 45.0;
+pub const LIGHT_MOSTLY: f32 = 80.0;
+pub const LIGHT_FULLY: f32 = 120.0;
 
 /// How one actor sees another. Added in 1.8.
 #[repr(C)]
@@ -220,6 +229,40 @@ pub struct Sight {
     pub angle: f32,
     pub flags: u32,
 }
+
+/// Which part of a viewer's view `view_area` is to give. Added in 1.9.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AreaQuery {
+    /// The area is the flat one at this z, such as a player's `position[2]`.
+    pub height: f32,
+    /// Degrees from one bearing to the next, or 0 for 3.
+    pub degrees: f32,
+    /// How far apart the places asked about along a bearing are, or 0 for 50.
+    pub step: f32,
+    /// How far out to ask, or 0 for as far as the viewer sees, and 3000 for one
+    /// with no limit.
+    pub range: f32,
+    /// What darkness does. 0 as the game has it for this viewer: a guard without
+    /// night or thermal vision misses what is dark unless it is close in front,
+    /// and players, cameras and turrets are not limited. Above 0, only places at
+    /// least this light, such as `LIGHT_BARELY`. Below 0, light is left out.
+    pub light: f32,
+}
+
+/// A stretch the viewer sees along one bearing: from `from` to `to` away from
+/// its eye, measured flat, towards `yaw` degrees. A bearing with something in
+/// the way can have several. Added in 1.9.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AreaSpan {
+    pub yaw: f32,
+    pub from: f32,
+    pub to: f32,
+}
+
+/// Gets one stretch of a view area.
+pub type SpanFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, span: *const AreaSpan);
 
 /// Gets one actor.
 pub type ActorFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, actor: *const Actor);
@@ -312,6 +355,20 @@ pub struct Table {
     pub read_world: unsafe extern "system" fn(actor: ActorFn, context: *mut std::ffi::c_void),
     /// False when either is not there. Only on the game's thread.
     pub sight: unsafe extern "system" fn(viewer: u32, target: u32, sight: *mut Sight) -> bool,
+    // added in 1.9
+    /// False when the viewer is not there. Only on the game's thread.
+    pub view_area: unsafe extern "system" fn(
+        viewer: u32,
+        query: *const AreaQuery,
+        span: SpanFn,
+        context: *mut std::ffi::c_void,
+    ) -> bool,
+    /// The light at a point, from 0 up. False when it cannot be asked. Only on
+    /// the game's thread.
+    pub light_at: unsafe extern "system" fn(point: *const [f32; 3], light: *mut f32) -> bool,
+    /// The light on a player or guard. False when it is not there or is neither.
+    /// Only on the game's thread.
+    pub actor_light: unsafe extern "system" fn(actor: u32, light: *mut f32) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

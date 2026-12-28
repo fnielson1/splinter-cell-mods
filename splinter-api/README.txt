@@ -35,7 +35,7 @@ turn it off, add to System\scripts\SplinterAPI.ini on either PC:
   resync=0
 Tested with two copies on one PC, not yet between two PCs.
 
-For the Steam version of the game. Provides interface 1.8.
+For the Steam version of the game. Provides interface 1.9.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -66,6 +66,11 @@ asks for that. None of this needs remote control.
 
 From 1.13.0 mods can also read where the players, guards, cameras and turrets
 are, which way they look and what they can see, in single player and co-op.
+
+From 1.14.0 mods can ask for the area one of them sees, with walls and smoke in
+the way, and smoke also blocks the answer to whether one sees another. Darkness
+counts too, as the game's guards have it, and mods can ask how lit a place is. 1.14.0
+also fixes a crash in some missions when a mod or remote control read the level.
 
 Remote control, on unless you turn it off: lets a program on this PC send
 keyboard and mouse input to the game and take screenshots. Co-op and single

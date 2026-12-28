@@ -109,6 +109,9 @@ static TABLE: Table = Table {
     coop_desync: exports::coop_desync,
     read_world: exports::read_world,
     sight: exports::sight,
+    view_area: exports::view_area,
+    light_at: exports::light_at,
+    actor_light: exports::actor_light,
 };
 
 /// # Safety
