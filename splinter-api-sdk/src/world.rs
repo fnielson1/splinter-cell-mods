@@ -87,6 +87,44 @@ unsafe extern "system" fn add_actor(context: *mut c_void, actor: *const abi::Act
     });
 }
 
+/// A guard or static object. See `abi::Object`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LevelObject {
+    /// The map's name for it, the same each time and for both co-op players.
+    pub name: String,
+    pub class: String,
+    pub position: [f32; 3],
+    pub radius: f32,
+    pub height: f32,
+    /// The `OBJECT_` flags.
+    pub flags: u32,
+}
+
+impl LevelObject {
+    pub fn has(&self, flag: u32) -> bool {
+        self.flags & flag != 0
+    }
+}
+
+unsafe extern "system" fn add_object(context: *mut c_void, object: *const Object) {
+    let (o, out) = (&*object, &mut *context.cast::<Vec<LevelObject>>());
+    let text = |t: Text| {
+        if t.ptr.is_null() {
+            String::new()
+        } else {
+            String::from_utf16_lossy(std::slice::from_raw_parts(t.ptr, t.len))
+        }
+    };
+    out.push(LevelObject {
+        name: text(o.name),
+        class: text(o.class),
+        position: o.position,
+        radius: o.radius,
+        height: o.height,
+        flags: o.flags,
+    });
+}
+
 unsafe extern "system" fn add_span(context: *mut c_void, span: *const AreaSpan) {
     (*context.cast::<Vec<AreaSpan>>()).push(*span);
 }
@@ -115,6 +153,110 @@ impl SplinterApi {
     /// simulation, as from `add_shared_flag`'s `apply`, or the session ends.
     pub fn teleport(self, actor: u32, place: [f32; 3]) -> bool {
         self.has(12) && unsafe { ((*self.table()).teleport)(actor, &place) }
+    }
+
+    /// The guards and static objects of the level: empty outside a mission,
+    /// None before 1.13. Call it on the game's thread. It reads afresh each time.
+    pub fn objects(self) -> Option<Vec<LevelObject>> {
+        if !self.has(13) {
+            return None;
+        }
+        let mut objects = Vec::new();
+        unsafe { ((*self.table()).read_objects)(add_object, (&mut objects as *mut Vec<LevelObject>).cast()) };
+        Some(objects)
+    }
+
+    /// The guard or static object a line from `from` to `to` hits first. None
+    /// when it hits none, and before 1.13. Call it on the game's thread.
+    pub fn aim(self, from: [f32; 3], to: [f32; 3]) -> Option<LevelObject> {
+        if !self.has(13) {
+            return None;
+        }
+        let mut objects: Vec<LevelObject> = Vec::new();
+        let context = (&mut objects as *mut Vec<LevelObject>).cast();
+        unsafe { ((*self.table()).aim)(&from, &to, add_object, context) };
+        objects.pop()
+    }
+
+    /// Moves the guard of that name so that the middle of them is at `place`, as
+    /// `teleport` does. Static objects cannot be moved. In co-op it works only
+    /// while saved level changes are applied. False otherwise, and before 1.13.
+    /// Call it on the game's thread.
+    pub fn move_object(self, name: &str, place: [f32; 3]) -> bool {
+        let name: Vec<u16> = name.encode_utf16().collect();
+        self.has(13) && unsafe { ((*self.table()).move_object)(name.as_ptr(), name.len(), &place) }
+    }
+
+    /// Removes the guard or static object of that name, and what a guard owns,
+    /// such as their gun. It stays gone until the mission starts again. In co-op
+    /// as for `move_object`. False before 1.13. Call it on the game's thread.
+    pub fn remove_object(self, name: &str) -> bool {
+        let name: Vec<u16> = name.encode_utf16().collect();
+        self.has(13) && unsafe { ((*self.table()).remove_object)(name.as_ptr(), name.len()) }
+    }
+
+    /// Calls `ready` once in each mission when its level can be changed, and
+    /// again after a saved game is loaded, on the game's thread; `move_object` and `remove_object` work in co-op only from
+    /// inside it. Alone it is shortly after the mission starts. In co-op it is
+    /// the same frame on both copies, and `apply` is 0 unless `want` gave both
+    /// the same value, which each must give from the moment its map is opened,
+    /// and which is 0 when there is nothing to change. While one player has
+    /// changes and the other none, `add_shared_flag` settings stay off.
+    /// Changes may be made again in a game loaded from a save, so make them ones
+    /// that can be. False before 1.13.
+    pub fn on_level(self, want: LevelWantFn, ready: LevelFn) -> bool {
+        self.has(13) && unsafe { ((*self.table()).on_level)(want, ready) }
+    }
+
+    /// Where the camera is now. None until the game has drawn a frame since this
+    /// was first asked, in co-op and before 1.13. On the game's thread.
+    pub fn camera(self) -> Option<View> {
+        let mut view = View::default();
+        (self.has(13) && unsafe { ((*self.table()).camera)(&mut view) }).then_some(view)
+    }
+
+    /// Puts the camera there until `release_camera`, or another map is opened.
+    /// False in co-op and before 1.13.
+    pub fn set_camera(self, view: View) -> bool {
+        self.has(13) && unsafe { ((*self.table()).set_camera)(&view) }
+    }
+
+    /// Gives the camera back to the game.
+    pub fn release_camera(self) {
+        if self.has(13) {
+            unsafe { ((*self.table()).set_camera)(std::ptr::null()) };
+        }
+    }
+
+    /// Pauses the mission or lets it run. False in co-op, outside a mission and
+    /// before 1.13. On the game's thread.
+    pub fn pause(self, on: bool) -> bool {
+        self.has(13) && unsafe { ((*self.table()).pause)(on as u8) }
+    }
+
+    /// Takes the mouse from the game, or gives it back: while taken, the game
+    /// sees no movement and `mouse_moved` gives it. It needs the game to read
+    /// the mouse as raw input, as the Widescreen Fix has it do. A menu that is up
+    /// has the mouse meanwhile.
+    pub fn capture_mouse(self, on: bool) -> bool {
+        self.has(13) && unsafe { ((*self.table()).capture_mouse)(on as u8) }
+    }
+
+    /// How far the captured mouse has moved since the last call.
+    pub fn mouse_moved(self) -> (i32, i32) {
+        let (mut x, mut y) = (0, 0);
+        if self.has(13) {
+            unsafe { ((*self.table()).mouse_moved)(&mut x, &mut y) };
+        }
+        (x, y)
+    }
+
+    /// Draws these rectangles, as left, top, right and bottom in pixels of the
+    /// back buffer (see `Menu`'s state for its size), until the next call.
+    pub fn marks(self, rects: &[[i32; 4]]) {
+        if self.has(13) {
+            unsafe { ((*self.table()).marks)(rects.as_ptr(), rects.len()) };
+        }
     }
 
     /// How the actor with the id `viewer` sees the one with the id `target`.

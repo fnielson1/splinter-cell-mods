@@ -14,6 +14,7 @@ $parts = [ordered]@{
     cheats      = @{ Folder = 'cheats';       Name = 'Cheats' }
     hdtextures  = @{ Folder = 'hd-textures';  Name = 'HDTextures' }
     audiofollow = @{ Folder = 'audio-follow'; Name = 'AudioFollow' }
+    leveleditor = @{ Folder = 'level-editor'; Name = 'LevelEditor' }
 }
 
 function Get-PartVersion([string]$key) {

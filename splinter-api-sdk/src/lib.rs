@@ -12,7 +12,7 @@ pub use abi::*;
 pub use api::{load, Capture, Input, Panel, SplinterApi};
 pub use files::{wide, Files};
 pub use menu::{Control as MenuControl, Find, Menu, Outcome, Until};
-pub use world::{Kind, WorldActor};
+pub use world::{Kind, LevelObject, WorldActor};
 
 /// Whether this is the Versus game, which is a different program with Direct3D 8.
 pub fn is_versus() -> bool {

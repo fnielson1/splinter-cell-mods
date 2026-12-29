@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 12;
+pub const MINOR: u32 = 13;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -291,6 +291,46 @@ pub type SpanFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, span
 /// Gets one actor.
 pub type ActorFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, actor: *const Actor);
 
+/// What an `Object` is. Added in 1.13.
+pub const OBJECT_GUARD: u32 = 1;
+/// It can be moved: a guard can, a static object cannot.
+pub const OBJECT_MOVABLE: u32 = 2;
+
+/// A guard or static object, for `read_objects`. Its texts are only valid during
+/// the call that gives it. Added in 1.13.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Object {
+    /// The map's name for it, the same each time and for both co-op players.
+    pub name: Text,
+    pub class: Text,
+    pub position: [f32; 3],
+    pub radius: f32,
+    pub height: f32,
+    pub flags: u32,
+}
+
+/// Gets one object.
+pub type ObjectFn = unsafe extern "system" fn(context: *mut std::ffi::c_void, object: *const Object);
+
+/// A fingerprint of the level changes a mod has for the map in play, for
+/// `on_level`, or 0 when it has none. Added in 1.13.
+pub type LevelWantFn = extern "system" fn() -> u32;
+/// A mission's level is ready: make the changes when `apply` is not 0. It is 0 in
+/// co-op when the players' changes differ. Added in 1.13.
+pub type LevelFn = extern "system" fn(apply: u8);
+
+/// Where a camera is and how it looks. Added in 1.13.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View {
+    pub position: [f32; 3],
+    /// Pitch (up is positive), yaw and roll in degrees.
+    pub rotation: [f32; 3],
+    /// Degrees seen from side to side, on a 4:3 screen.
+    pub fov: f32,
+}
+
 /// What to wait for or do, for `automate`.
 pub const CLICK: u32 = 0;
 pub const WAIT_CONTROL: u32 = 1;
@@ -402,6 +442,34 @@ pub struct Table {
     /// Moves a player or guard. False when it is not there, is neither or would
     /// not move. Only on the game's thread.
     pub teleport: unsafe extern "system" fn(actor: u32, place: *const [f32; 3]) -> bool,
+    // added in 1.13
+    /// Only on the game's thread.
+    pub read_objects: unsafe extern "system" fn(object: ObjectFn, context: *mut std::ffi::c_void),
+    /// Gives the guard or static object a line between the two points hits
+    /// first. False when it hits none. Only on the game's thread.
+    pub aim: unsafe extern "system" fn(
+        from: *const [f32; 3],
+        to: *const [f32; 3],
+        object: ObjectFn,
+        context: *mut std::ffi::c_void,
+    ) -> bool,
+    /// Moves a guard. False when it is not there, is not a guard, would not move
+    /// or a co-op game may not be changed now. Only on the game's thread.
+    pub move_object: unsafe extern "system" fn(name: *const u16, len: usize, place: *const [f32; 3]) -> bool,
+    /// Removes a guard, with what they carry, or a static object. False as above.
+    pub remove_object: unsafe extern "system" fn(name: *const u16, len: usize) -> bool,
+    pub on_level: extern "system" fn(want: LevelWantFn, ready: LevelFn) -> bool,
+    /// Only on the game's thread. False until the camera is known.
+    pub camera: unsafe extern "system" fn(view: *mut View) -> bool,
+    /// Null gives the camera back.
+    pub set_camera: unsafe extern "system" fn(view: *const View) -> bool,
+    /// Only on the game's thread.
+    pub pause: extern "system" fn(on: u8) -> bool,
+    pub capture_mouse: extern "system" fn(on: u8) -> bool,
+    pub mouse_moved: unsafe extern "system" fn(x: *mut i32, y: *mut i32),
+    /// Draws these rectangles (left, top, right, bottom in pixels) over the
+    /// game until the next call. No rectangles takes them away.
+    pub marks: unsafe extern "system" fn(rects: *const [i32; 4], count: usize),
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

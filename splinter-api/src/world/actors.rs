@@ -394,6 +394,15 @@ pub unsafe fn actor_light(actor: u32) -> Option<f32> {
     reading(|r| r.now().iter().find(|f| f.actor.id == actor)?.light)?
 }
 
+/// The actor a line check from `source` stops at first between the two points.
+///
+/// # Safety
+/// Only on the game's thread, with `source` an actor of the level.
+pub(super) unsafe fn first_hit(source: *const u8, from: [f32; 3], to: [f32; 3], flags: u32) -> Option<*const u8> {
+    reading(|r| if r.checked { r.in_way(source, from, to, std::ptr::null(), flags) } else { None })?
+        .filter(|hit| !hit.is_null())
+}
+
 /// What each actor sees of the players and guards, by their ids.
 ///
 /// # Safety
@@ -643,7 +652,7 @@ impl Reader {
 type Variable = Option<(usize, u32)>;
 
 impl World {
-    unsafe fn number(&self, text: &str) -> Option<u32> {
+    pub(super) unsafe fn number(&self, text: &str) -> Option<u32> {
         static KNOWN: Mutex<Vec<(String, u32)>> = Mutex::new(Vec::new());
         if let Some(known) = crate::lock(&KNOWN).iter().find(|k| k.0 == text) {
             return Some(known.1);
@@ -657,7 +666,7 @@ impl World {
         String::from_utf8_lossy(self.text(word(object, NAME))).into_owned()
     }
 
-    unsafe fn field(&self, object: *const u8, name: &'static str) -> Variable {
+    pub(super) unsafe fn field(&self, object: *const u8, name: &'static str) -> Variable {
         type Key = (usize, u32, &'static str);
         static KNOWN: Mutex<Vec<(Key, Variable)>> = Mutex::new(Vec::new());
         let class = pointer(object, CLASS);
@@ -685,16 +694,16 @@ impl World {
         found
     }
 
-    unsafe fn get<T: Copy>(&self, object: *const u8, name: &'static str) -> Option<T> {
+    pub(super) unsafe fn get<T: Copy>(&self, object: *const u8, name: &'static str) -> Option<T> {
         let (at, _) = self.field(object, name)?;
         Some(object.add(at).cast::<T>().read_unaligned())
     }
 
-    unsafe fn flag(&self, object: *const u8, name: &'static str) -> bool {
+    pub(super) unsafe fn flag(&self, object: *const u8, name: &'static str) -> bool {
         self.field(object, name).is_some_and(|(at, mask)| word(object, at) & mask != 0)
     }
 
-    unsafe fn reference(&self, object: *const u8, name: &'static str) -> *const u8 {
+    pub(super) unsafe fn reference(&self, object: *const u8, name: &'static str) -> *const u8 {
         self.get::<usize>(object, name).unwrap_or(0) as *const u8
     }
 

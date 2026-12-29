@@ -17,6 +17,7 @@ mod draw;
 mod frame;
 mod hooks;
 mod input;
+mod level;
 mod keyboard;
 mod maps;
 mod menu;
@@ -29,6 +30,7 @@ mod screen;
 mod shared;
 mod sight;
 mod textures;
+mod view;
 mod whistle;
 mod world;
 
@@ -118,6 +120,17 @@ static TABLE: Table = Table {
     on_device: draw::on_device,
     on_texture: textures::on_texture,
     teleport: exports::teleport,
+    read_objects: exports::read_objects,
+    aim: exports::aim,
+    move_object: exports::move_object,
+    remove_object: exports::remove_object,
+    on_level: level::on_level,
+    camera: view::camera,
+    set_camera: view::set_camera,
+    pause: view::pause,
+    capture_mouse: view::capture_mouse,
+    mouse_moved: view::mouse_moved,
+    marks: draw::marks,
 };
 
 /// # Safety

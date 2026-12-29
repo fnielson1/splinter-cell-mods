@@ -7,11 +7,11 @@
 //! while any of them does. A mod's input is only taken while the game's window
 //! has the focus, and is released when it loses it.
 
-use crate::{draw, hooks, keyboard, lock, log};
+use crate::{draw, hooks, keyboard, lock, log, screen};
 use splinter_api_sdk::is_versus;
 use std::collections::VecDeque;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI32, AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::HWND;
@@ -246,12 +246,47 @@ fn raw_mouse((x, y): (i32, i32)) -> [u32; 10] {
 type GetRawInput = unsafe extern "system" fn(usize, u32, *mut c_void, *mut u32, u32) -> u32;
 static GET_RAW_INPUT: AtomicUsize = AtomicUsize::new(0);
 
+/// The mouse is a mod's: what it moves is collected here instead of reaching
+/// the game.
+static CAPTURED: AtomicBool = AtomicBool::new(false);
+static MOVED: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
+
+pub fn capture_mouse(on: bool) {
+    CAPTURED.store(on, Relaxed);
+    take_captured();
+}
+
+/// The movement collected since the last call.
+pub fn take_captured() -> (i32, i32) {
+    (MOVED[0].swap(0, Relaxed), MOVED[1].swap(0, Relaxed))
+}
+
+/// Takes the movement out of the RAWINPUT at `data`, when it is a mouse's.
+unsafe fn collect(data: *mut u32) {
+    // the header's type, then the mouse's flags, buttons, raw buttons, x and y
+    let [kind, flags] = [data.read_unaligned(), data.add(4).read_unaligned()];
+    // a menu that is up has the mouse, or it could not be used
+    if !CAPTURED.load(Relaxed) || kind != 0 || flags & 1 != 0 || screen::open() != "none" {
+        return;
+    }
+    for (axis, moved) in MOVED.iter().enumerate() {
+        let at = data.add(7 + axis).cast::<i32>();
+        moved.fetch_add(at.read_unaligned(), Relaxed);
+        at.write_unaligned(0);
+    }
+}
+
 /// Answers for the movements posted here, and passes on real input.
 unsafe extern "system" fn get_raw_input(handle: usize, command: u32, data: *mut c_void, size: *mut u32, header: u32) -> u32 {
     let movement = lock(&RAW).1.iter().find(|(h, _)| *h == handle).map(|&(_, m)| m);
     let Some(movement) = movement else {
         let f: GetRawInput = std::mem::transmute(GET_RAW_INPUT.load(Relaxed));
-        return f(handle, command, data, size, header);
+        let read = f(handle, command, data, size, header);
+        const WHOLE: u32 = 0x1000_0003;
+        if command == WHOLE && !data.is_null() && read != u32::MAX && read >= 40 {
+            collect(data.cast());
+        }
+        return read;
     };
     const HEADER_ONLY: u32 = 0x1000_0005;
     let wanted = if command == HEADER_ONLY { 16 } else { 40 };
@@ -267,6 +302,9 @@ unsafe extern "system" fn get_raw_input(handle: usize, command: u32, data: *mut 
     }
     std::ptr::copy_nonoverlapping(raw_mouse(movement).as_ptr() as *const u8, data as *mut u8, wanted as usize);
     RAW_READS.fetch_add(1, Relaxed);
+    if command != HEADER_ONLY {
+        collect(data.cast());
+    }
     wanted
 }
 

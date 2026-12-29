@@ -330,4 +330,37 @@ mod tests {
         let error = unsafe { ask(version_1_0, 1) }.err().unwrap();
         assert_eq!(error, "SplinterAPI is version 1.0, this mod needs 1.1");
     }
+
+    /// Stands in for SplinterAPI 1.12, whose table stops before `read_objects`.
+    unsafe extern "system" fn version_1_12(
+        major: u32,
+        minor: u32,
+        installed_major: *mut u32,
+        installed_minor: *mut u32,
+    ) -> *const Table {
+        *installed_major = 1;
+        *installed_minor = 12;
+        if !compatible((1, 12), (major, minor)) {
+            return std::ptr::null();
+        }
+        let table = Box::leak(Box::new(MaybeUninit::<Table>::zeroed())).as_mut_ptr().cast::<u8>();
+        table.add(offset_of!(Table, major)).cast::<u32>().write(1);
+        table.add(offset_of!(Table, minor)).cast::<u32>().write(12);
+        table.cast_const().cast()
+    }
+
+    extern "system" fn fingerprint() -> u32 {
+        0
+    }
+    extern "system" fn ready(_: u8) {}
+
+    #[test]
+    fn the_level_cannot_be_changed_before_1_13() {
+        let api = unsafe { ask(version_1_12, 0) }.expect("1.12 serves it");
+        assert_eq!(api.objects(), None);
+        assert_eq!(api.aim([0.0; 3], [1.0; 3]), None);
+        assert!(!api.move_object("Guard", [0.0; 3]));
+        assert!(!api.remove_object("Guard"));
+        assert!(!api.on_level(fingerprint, ready));
+    }
 }
