@@ -231,6 +231,84 @@ impl Players {
     }
 }
 
+/// Keeps the players from being hurt while asked to, with the engine's own
+/// `EPlayerController.bInvincible`: their damage and their deadly falls check it.
+pub struct Shield {
+    game: Game,
+    /// The class's name number, and where the flag is. None until it is loaded.
+    flag: Option<(u32, usize, u32)>,
+    /// The player controllers last seen, with their places in the object array.
+    controllers: Vec<(u32, usize)>,
+    wait: u32,
+    was_on: bool,
+    count: usize,
+}
+
+impl Shield {
+    pub fn new(game: Game) -> Shield {
+        Shield { game, flag: None, controllers: Vec::new(), wait: 0, was_on: false, count: 0 }
+    }
+
+    /// As `Players::follow`.
+    pub fn follow(&mut self, frame: u32) {
+        self.wait = (LOOK_EVERY - frame % LOOK_EVERY) % LOOK_EVERY;
+    }
+
+    /// Call once per frame. Gives the number of players protected when it
+    /// changes. Turning it off clears the flag once, and after that leaves it to
+    /// the game, which sets it during blasts.
+    ///
+    /// # Safety
+    /// Must run on the game's thread.
+    pub unsafe fn apply(&mut self, on: bool) -> Option<usize> {
+        if !on && !self.was_on {
+            return None;
+        }
+        if self.wait == 0 || on != self.was_on {
+            self.wait = LOOK_EVERY;
+            self.look();
+        }
+        self.wait -= 1;
+        self.was_on = on;
+        let (_, offset, mask) = self.flag?;
+        let mut count = 0;
+        for &(index, controller) in &self.controllers {
+            let controller = controller as *const u8;
+            if !self.game.alive(index, controller) {
+                continue;
+            }
+            let flags = controller.add(offset).cast::<u32>().cast_mut();
+            let value = flags.read_unaligned();
+            flags.write_unaligned(if on { value | mask } else { value & !mask });
+            count += on as usize;
+        }
+        (count != self.count).then(|| {
+            self.count = count;
+            count
+        })
+    }
+
+    unsafe fn look(&mut self) {
+        if self.flag.is_none() {
+            self.flag = self.find_flag();
+        }
+        let Some((class, ..)) = self.flag else { return };
+        self.controllers.clear();
+        for &object in self.game.objects() {
+            if !object.is_null() && self.game.is_a(object, class) {
+                self.controllers.push((word(object, INDEX), object as usize));
+            }
+        }
+    }
+
+    unsafe fn find_flag(&self) -> Option<(u32, usize, u32)> {
+        let number = |text| self.game.name_number(text);
+        let class = number("EPlayerController")?;
+        let property = self.game.property(class, number("bInvincible")?, &[number("BoolProperty")?])?;
+        Some((class, word(property, PROPERTY_OFFSET) as usize, word(property, BOOL_MASK)))
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -323,6 +401,37 @@ pub(crate) mod tests {
         assert_eq!(unsafe { players.apply(false) }, Some(0));
         assert!(!players.hides(player.as_ptr() as usize));
         assert_eq!(player[0x50 / 4], 1);
+    }
+
+    #[test]
+    fn only_the_players_are_protected_until_switched_off() {
+        let mut w = World::default();
+        let [bool_property, controller, engine_player, player, b_invincible] =
+            ["BoolProperty", "Controller", "PlayerController", "EPlayerController", "bInvincible"].map(|text| w.name(text));
+        let bool_property = address(w.object(bool_property, 0, 0));
+        let controller_class = address(w.object(controller, 0, 0));
+        let engine_class = w.object(engine_player, 0, 0);
+        engine_class[SUPER / 4] = controller_class;
+        let engine_class = address(engine_class);
+        let player_class = w.object(player, 0, 0);
+        player_class[SUPER / 4] = engine_class;
+        let player_class = address(player_class);
+        let property = w.object(b_invincible, bool_property, player_class);
+        property[PROPERTY_OFFSET / 4] = 0x60;
+        property[BOOL_MASK / 4] = 0x4;
+        let ours = w.object(player, player_class, 0);
+        // one of the engine's own class has no such flag
+        let other = w.object(engine_player, engine_class, 0);
+        ours[0x60 / 4] = 1;
+        other[0x60 / 4] = 1;
+        let mut shield = Shield::new(w.game());
+
+        assert_eq!(unsafe { shield.apply(false) }, None);
+        assert_eq!(unsafe { shield.apply(true) }, Some(1));
+        assert_eq!((ours[0x60 / 4], other[0x60 / 4]), (5, 1));
+        assert_eq!(unsafe { shield.apply(true) }, None, "no change to report");
+        assert_eq!(unsafe { shield.apply(false) }, Some(0));
+        assert_eq!(ours[0x60 / 4], 1);
     }
 
     #[test]

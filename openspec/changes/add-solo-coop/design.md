@@ -175,3 +175,16 @@ partner's cannot, `teleport` returns false. A spot inside scenery leaves the pla
 ## Migration Plan
 
 New mod and a new SplinterAPI version; removing the mod's `.asi` returns co-op to how it was. Nothing on disk changes.
+
+### Later checks
+
+- Rescue Morgenholt is not a co-op difference. With an unhurt player in the room it stays open, in single player and in
+  co-op. It was removed only in runs where a player was shot there, in both. The earlier note that the script removes it
+  on entry was wrong. Not tried: walking there along the route.
+- The second player grabbed, interrogated and knocked out the radio guard: both copies got the new information and the
+  same change to S_10. P_30 was never listed, because the gunshot call that adds it did not play.
+- Lamp: no prompt at the switch position from four sides after teleporting. Lamp, extraction, doors and P_30 are left
+  for a playthrough (task 4.1).
+- With the mod installed and its setting off: co-op Panama and Seoul loaded and ran, and single player Lighthouse had
+  one Sam and its usual objectives.
+

@@ -25,7 +25,7 @@
 ## 4. Whole mission
 
 - [ ] 4.1 A person plays Lighthouse to the end with two players; verify every objective completes, both see success and there is no disconnect
-- [ ] 4.2 Verify Panama and Seoul in co-op, and single player Lighthouse, behave as before with the mod installed and its setting off
+- [x] 4.2 Verify Panama and Seoul in co-op, and single player Lighthouse, behave as before with the mod installed and its setting off
 
 ## Workflow follow-up
 

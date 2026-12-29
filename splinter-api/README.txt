@@ -18,7 +18,8 @@ System\scripts\SplinterAPI.ini on both PCs:
   sync_fix=0
 
 Third, from 1.8.0 a mod can have both co-op players follow the host's setting,
-which Cheats uses for invisibility.
+which Cheats uses for invisibility. From 1.21.0 there can
+be several such settings, which Cheats 1.4.0 needs for invulnerability in co-op.
 
 Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
 tries to bring them back together instead of ending the session. Both copies take
