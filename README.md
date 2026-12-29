@@ -9,6 +9,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
 | [cheats](cheats/README.txt) | Cheats switched in the settings; so far invisibility to the guards (co-op and single player) |
 | [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add or make from its own (co-op and single player) |
+| [audio-follow](audio-follow/README.txt) | Moves the sound to the new output when you change it in Windows while playing; needs DSOAL (co-op and single player) |
 
 ## Install
 
@@ -23,6 +24,7 @@ its own version:
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
 | [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
+| [Audio follow](audio-follow/README.txt) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
@@ -59,6 +61,7 @@ SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
     menu-mouse        the menu mouse mod (an .asi plugin)
     cheats            the cheats (an .asi plugin)
     hd-textures       the texture replacer (an .asi plugin)
+    audio-follow      the sound that follows the default output (an .asi plugin)
     examples          mods that only show how, and are not released
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 

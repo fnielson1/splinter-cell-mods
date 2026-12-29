@@ -11,6 +11,7 @@ $info = @{
     menumouse   = @{ Name = 'MenuMouse';   Folder = 'menu-mouse';   Paths = 'menu-mouse', 'splinter-api-sdk' }
     cheats      = @{ Name = 'Cheats';      Folder = 'cheats';       Paths = 'cheats', 'splinter-api-sdk' }
     hdtextures  = @{ Name = 'HDTextures';  Folder = 'hd-textures';  Paths = 'hd-textures', 'splinter-api-sdk' }
+    audiofollow = @{ Name = 'AudioFollow'; Folder = 'audio-follow'; Paths = 'audio-follow', 'splinter-api-sdk' }
 }[$part]
 if (-not $info) { throw "No part for the tag $Tag" }
 
