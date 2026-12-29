@@ -5,7 +5,7 @@
 //! moved with the engine's own functions, so that it keeps track of where they are.
 
 pub mod actors;
-mod natives;
+pub mod natives;
 pub mod objects;
 pub mod second;
 
