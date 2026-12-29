@@ -395,10 +395,6 @@ fn light(point: [f32; 3]) -> Answer {
 static TELEPORT_WANTED: Mutex<Vec<(u32, [f32; 3], SyncSender<Answer>)>> = Mutex::new(Vec::new());
 
 fn teleport(id: u32, place: [f32; 3]) -> Answer {
-    // only this copy would move
-    if unsafe { crate::coop::find_session() }.is_err() || crate::coop::in_coop() {
-        return Err("not in a co-op game".into());
-    }
     let (tell, told) = sync_channel(1);
     crate::lock(&TELEPORT_WANTED).push((id, place, tell));
     told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
@@ -410,7 +406,7 @@ static WORLD_WANTED: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
 /// The level is read on the game's thread.
 extern "system" fn tell_world() {
     for (id, place, told) in std::mem::take(&mut *crate::lock(&TELEPORT_WANTED)) {
-        let moved = unsafe { actors::teleport(id, place) };
+        let moved = unsafe { crate::moves::teleport(id, place) };
         let _ = told.send(moved.then(String::new).ok_or_else(|| "no player or guard with that id could be moved".into()));
     }
     for (point, told) in std::mem::take(&mut *crate::lock(&LIGHT_WANTED)) {

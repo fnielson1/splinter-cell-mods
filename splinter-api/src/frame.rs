@@ -5,7 +5,7 @@
 //! loading. The other four are named for checksums it never takes, so SplinterAPI
 //! sends its own there: `shared` a setting, `resync` a copy of the game's state.
 
-use crate::{coop, hooks, resync, shared, whistle};
+use crate::{coop, coop_map, hooks, log, resync, shared, whistle, world};
 use splinter_api_sdk::signature;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -20,6 +20,8 @@ const SEND: &str = "83 ec 08 8b 44 24 0c 8b 00 56 57 8b f9 50 8d 4c 24 0c 8d b7 
 /// Sets one of the local player's values for the frame being sent.
 const WRITE: &str = "8b 44 24 04 83 f8 05 56 8b f1 0f 87 ?? ?? ?? ?? ff 24 85 ?? ?? ?? ?? e8";
 
+/// Makes a frame's checksum, drawing one of the shared random numbers for it.
+const CHECKSUM: &str = "83 ec 18 56 8b f1 8a 86 92 0a 00 00 84 c0 0f 84 ?? ?? 00 00 8b 86 8c 0a 00 00";
 /// The game's check that the copies agree.
 const CHECK: u32 = 5;
 /// The local player's part of the object `COMPARE` and `SEND` are called on.
@@ -30,11 +32,13 @@ const TOTAL: usize = 0xB0C;
 /// In the object a player's values belong to, the station that owns it.
 const OWNER: usize = 0x0C;
 
+type ChecksumFn = unsafe extern "thiscall" fn(*mut c_void) -> u32;
 type CompareFn = unsafe extern "thiscall" fn(*mut c_void, u32) -> u8;
 type ReadFn = unsafe extern "thiscall" fn(*const c_void, *mut u32, u32) -> *mut u32;
 type SendFn = unsafe extern "thiscall" fn(*mut c_void, *mut c_void);
 type WriteFn = unsafe extern "thiscall" fn(*mut c_void, u32, *const u32);
 
+static CHECKSUMMED: AtomicUsize = AtomicUsize::new(0);
 static COMPARED: AtomicUsize = AtomicUsize::new(0);
 static READ_VALUE: AtomicUsize = AtomicUsize::new(0);
 static SENT: AtomicUsize = AtomicUsize::new(0);
@@ -61,7 +65,44 @@ unsafe fn install() -> Result<(), String> {
         && hooks::create_at(send, on_send as *const (), &SENT)
         && hooks::create_at(compare, on_compare as *const (), &COMPARED)
         && hooks::enable();
+    // without it the copies still play, and differ sooner
+    match signature::locate(CHECKSUM) {
+        Ok(checksum) if hooks::create_at(checksum, on_checksum as *const (), &CHECKSUMMED) && hooks::enable() => {}
+        _ => log("co-op: the check's random number is left as it is"),
+    }
     ok.then_some(()).ok_or_else(|| "the hook failed".into())
+}
+
+/// How often a copy has drawn a shared random number depends on what its player
+/// sees, such as sparks and flickering lights. Seeding them from the frame number
+/// just before the check draws one keeps that out of the check. Both copies must
+/// do it, or neither.
+unsafe extern "thiscall" fn on_checksum(session: *mut c_void) -> u32 {
+    let game: ChecksumFn = std::mem::transmute(CHECKSUMMED.load(Relaxed));
+    if !coop::in_coop() {
+        return game(session);
+    }
+    let number = coop::frames().1;
+    let chosen = coop_map::active();
+    if chosen || resync::seeds_check(number) {
+        seed(number.wrapping_mul(0x9E37_79B9) ^ 0x5A5A_5A5A);
+    }
+    let checksum = game(session);
+    if chosen {
+        // so that the frames that follow start alike too
+        seed(number.wrapping_mul(0x9E37_79B9));
+    }
+    checksum
+}
+
+unsafe fn seed(value: u32) {
+    // used on the game's thread only
+    thread_local!(static WORLD: Option<world::World> = world::World::find().ok());
+    WORLD.with(|world| {
+        if let Some(world) = world {
+            world.reseed(value);
+        }
+    });
 }
 
 /// Every player's station and value in `slot` for the frame about to run. A

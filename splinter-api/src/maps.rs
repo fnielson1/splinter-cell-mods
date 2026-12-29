@@ -1,7 +1,7 @@
 //! Notices which map the game loads: .scl in co-op and single player, .sdc in
 //! Versus. Anything but the menu maps means a mission.
 
-use crate::{hooks, Callbacks};
+use crate::{coop_map, hooks, Callbacks};
 use splinter_api_sdk::MapFn;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -37,6 +37,30 @@ type CreateFileA = unsafe extern "system" fn(*const u8, u32, u32, Ptr, u32, u32,
 static CREATE_FILE_W: AtomicUsize = AtomicUsize::new(0);
 static CREATE_FILE_A: AtomicUsize = AtomicUsize::new(0);
 
+/// The path to open instead of `path`, ending in zero, when a co-op map is
+/// swapped. Leaves the thread's last error as it was.
+unsafe fn redirected<C: Copy + PartialEq + Default>(path: *const C, widen: fn(C) -> u16, narrow: fn(u16) -> C) -> Option<Vec<C>> {
+    if path.is_null() || !coop_map::wanted() {
+        return None;
+    }
+    let error = GetLastError();
+    let mut len = 0;
+    while *path.add(len) != C::default() {
+        len += 1;
+    }
+    let path = std::slice::from_raw_parts(path, len);
+    let other = (len > 4 && widen(path[len - 4]) == '.' as u16)
+        .then(|| coop_map::redirect(&path.iter().map(|&c| widen(c)).collect::<Vec<_>>()))
+        .flatten()
+        // the part before the name is kept as it is, not converted back
+        .map(|wide| {
+            let folder = path.iter().rposition(|&c| widen(c) == '\\' as u16 || widen(c) == '/' as u16).map_or(0, |at| at + 1);
+            path[..folder].iter().copied().chain(wide[folder..].iter().map(|&c| narrow(c))).chain([C::default()]).collect()
+        });
+    SetLastError(error);
+    other
+}
+
 /// Tells mods about a successful open of a map, leaving the thread's last error
 /// as it was.
 unsafe fn after_open<C: Copy + PartialEq + Default>(handle: Handle, path: *const C, widen: fn(C) -> u16) {
@@ -64,6 +88,8 @@ unsafe fn after_open<C: Copy + PartialEq + Default>(handle: Handle, path: *const
 
 unsafe extern "system" fn create_file_w(path: *const u16, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: Handle) -> Handle {
     let f: CreateFileW = std::mem::transmute(CREATE_FILE_W.load(Relaxed));
+    let other = redirected(path, |c| c, |c| c);
+    let path = other.as_ref().map_or(path, |other| other.as_ptr());
     let handle = f(path, access, share, sa, disposition, flags, template);
     after_open(handle, path, |c| c);
     handle
@@ -71,6 +97,9 @@ unsafe extern "system" fn create_file_w(path: *const u16, access: u32, share: u3
 
 unsafe extern "system" fn create_file_a(path: *const u8, access: u32, share: u32, sa: Ptr, disposition: u32, flags: u32, template: Handle) -> Handle {
     let f: CreateFileA = std::mem::transmute(CREATE_FILE_A.load(Relaxed));
+    // only the file name changes, which is plain ASCII
+    let other = redirected(path, u16::from, |c| c as u8);
+    let path = other.as_ref().map_or(path, |other| other.as_ptr());
     let handle = f(path, access, share, sa, disposition, flags, template);
     after_open(handle, path, u16::from);
     handle
@@ -78,7 +107,7 @@ unsafe extern "system" fn create_file_a(path: *const u8, access: u32, share: u32
 
 pub unsafe fn install() {
     static INSTALLED: Once = Once::new();
-    if !MODS.any() {
+    if !MODS.any() && !coop_map::wanted() {
         return;
     }
     INSTALLED.call_once(|| {

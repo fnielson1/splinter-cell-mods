@@ -13,6 +13,7 @@ $info = @{
     hdtextures  = @{ Name = 'HDTextures';  Folder = 'hd-textures';  Paths = 'hd-textures', 'splinter-api-sdk' }
     audiofollow = @{ Name = 'AudioFollow'; Folder = 'audio-follow'; Paths = 'audio-follow', 'splinter-api-sdk' }
     leveleditor = @{ Name = 'LevelEditor'; Folder = 'level-editor'; Paths = 'level-editor', 'splinter-api-sdk' }
+    solocoop    = @{ Name = 'SoloCoop';    Folder = 'solo-coop';    Paths = 'solo-coop', 'splinter-api-sdk' }
 }[$part]
 if (-not $info) { throw "No part for the tag $Tag" }
 

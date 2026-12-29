@@ -1,12 +1,14 @@
 //! Hooks on Windows' network functions: tells mods who the game talks to and
 //! lets them redirect it.
 
-use crate::{hooks, lock, log, Callbacks};
+use crate::{coop_map, hooks, lock, log, Callbacks};
 use splinter_api_sdk::*;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 #[cfg(test)]
 use std::net::Ipv4Addr;
+use std::net::{SocketAddrV4, UdpSocket};
+use std::os::windows::io::AsRawSocket;
 use std::ptr::null;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
@@ -96,6 +98,52 @@ unsafe fn ask(via: u32, to: *const SOCKADDR) -> (Option<SOCKADDR_IN>, Vec<SOCKAD
     (replace.map(|e| readdressed(to, e)), copies.into_iter().map(|e| readdressed(to, e)).collect())
 }
 
+/// Tells `coop_map` where the game is really sending.
+unsafe fn partner(s: usize, to: *const SOCKADDR, replace: &Option<SOCKADDR_IN>) {
+    if !coop_map::wanted() {
+        return;
+    }
+    match replace {
+        Some(target) => coop_map::sent(s, target),
+        None if !to.is_null() && (*to).sa_family == AF_INET => coop_map::sent(s, &*(to as *const SOCKADDR_IN)),
+        None => {}
+    }
+}
+
+/// Sends from a socket of ours without the hooks, so that neither mods nor
+/// `coop_map` take it for the game's traffic.
+pub fn send_unseen(socket: &UdpSocket, data: &[u8], to: SocketAddrV4) {
+    let original = SEND_TO.load(Relaxed);
+    if original == 0 {
+        return;
+    }
+    let mut address: SOCKADDR_IN = unsafe { std::mem::zeroed() };
+    address.sin_family = AF_INET;
+    address.sin_port = to.port().to_be();
+    address.sin_addr.S_un.S_addr = u32::from_ne_bytes(to.ip().octets());
+    unsafe {
+        let send: SendTo = std::mem::transmute(original);
+        send(socket.as_raw_socket() as usize, data.as_ptr().cast(), data.len() as i32, 0, pointer(&address), ADDRESS_SIZE);
+    }
+}
+
+/// The next datagram of a socket of ours that does not wait, and who sent it.
+pub fn receive_unseen(socket: &UdpSocket, data: &mut [u8]) -> Option<(usize, std::net::Ipv4Addr)> {
+    let original = RECV_FROM.load(Relaxed);
+    if original == 0 {
+        return None;
+    }
+    let mut from: SOCKADDR_IN = unsafe { std::mem::zeroed() };
+    let mut len = ADDRESS_SIZE;
+    let got = unsafe {
+        let receive: RecvFrom = std::mem::transmute(original);
+        let from = &mut from as *mut SOCKADDR_IN as *mut SOCKADDR;
+        receive(socket.as_raw_socket() as usize, data.as_mut_ptr().cast(), data.len() as i32, 0, from, &mut len)
+    };
+    let ip = unsafe { from.sin_addr.S_un.S_addr }.to_ne_bytes();
+    (got >= 0).then_some((got as usize, ip.into()))
+}
+
 unsafe fn connecting(via: u32, to: *const SOCKADDR) {
     let error = WSAGetLastError();
     let address = endpoint(to);
@@ -154,6 +202,7 @@ fn pointer(address: &SOCKADDR_IN) -> *const SOCKADDR {
 unsafe extern "system" fn send_to(s: usize, buf: Ptr, len: i32, flags: i32, to: *const SOCKADDR, to_len: i32) -> i32 {
     let f: SendTo = std::mem::transmute(SEND_TO.load(Relaxed));
     let (replace, copies) = ask(VIA_SENDTO, to);
+    partner(s, to, &replace);
     for copy in &copies {
         f(s, buf, len, flags, pointer(copy), ADDRESS_SIZE);
     }
@@ -167,6 +216,7 @@ unsafe extern "system" fn send_to(s: usize, buf: Ptr, len: i32, flags: i32, to: 
 unsafe extern "system" fn wsa_send_to(s: usize, bufs: Ptr, n: u32, sent: *mut u32, flags: u32, to: *const SOCKADDR, to_len: i32, ov: Ptr, done: Ptr) -> i32 {
     let f: WsaSendTo = std::mem::transmute(WSA_SEND_TO.load(Relaxed));
     let (replace, copies) = ask(VIA_WSASENDTO, to);
+    partner(s, to, &replace);
     for copy in &copies {
         // an extra copy, sent without the game's overlapped state
         let mut ignored = 0;
@@ -230,7 +280,7 @@ unsafe extern "system" fn overlapped_result(s: usize, ov: Ptr, transferred: *mut
 
 pub unsafe fn install() {
     static INSTALLED: Once = Once::new();
-    if !MODS.any() {
+    if !MODS.any() && !coop_map::wanted() {
         return;
     }
     INSTALLED.call_once(|| {

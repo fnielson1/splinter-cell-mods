@@ -15,6 +15,7 @@ $parts = [ordered]@{
     hdtextures  = @{ Folder = 'hd-textures';  Name = 'HDTextures' }
     audiofollow = @{ Folder = 'audio-follow'; Name = 'AudioFollow' }
     leveleditor = @{ Folder = 'level-editor'; Name = 'LevelEditor' }
+    solocoop    = @{ Folder = 'solo-coop';    Name = 'SoloCoop' }
 }
 
 function Get-PartVersion([string]$key) {

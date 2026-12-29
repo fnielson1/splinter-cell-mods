@@ -171,6 +171,20 @@ impl SplinterApi {
         self.has(12) && unsafe { ((*self.0).on_texture)(callback) }
     }
 
+    /// Has a co-op mission load the map `to` where the menu chose `from`, such as
+    /// "01_Lighthouse" for "01_Panama", when both players' mods name the same.
+    /// Otherwise both load the menu's map and are told. A map made for one
+    /// player gets a second one. `None` takes the choice back.
+    ///
+    /// Call it when the mod loads, also with `None`, and again whenever the
+    /// choice changes: a copy that never does says nothing to its partner.
+    /// False in Versus, for a name with a folder or extension, or before 1.14.
+    pub fn coop_map(self, from: &str, to: Option<&str>) -> bool {
+        let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        let (from, to) = (wide(from), wide(to.unwrap_or_default()));
+        self.has(14) && unsafe { ((*self.0).coop_map)(from.as_ptr(), from.len(), to.as_ptr(), to.len()) }
+    }
+
     pub fn on_map(self, callback: MapFn) -> bool {
         unsafe { ((*self.0).on_map)(callback) }
     }
@@ -362,5 +376,6 @@ mod tests {
         assert!(!api.move_object("Guard", [0.0; 3]));
         assert!(!api.remove_object("Guard"));
         assert!(!api.on_level(fingerprint, ready));
+        assert!(!api.coop_map("01_Panama", Some("01_Lighthouse")), "added in 1.14");
     }
 }

@@ -12,6 +12,8 @@
 
 mod automation;
 mod coop;
+mod coop_map;
+mod moves;
 mod exports;
 mod draw;
 mod frame;
@@ -131,6 +133,7 @@ static TABLE: Table = Table {
     capture_mouse: view::capture_mouse,
     mouse_moved: view::mouse_moved,
     marks: draw::marks,
+    coop_map: coop_map::coop_map,
 };
 
 /// # Safety

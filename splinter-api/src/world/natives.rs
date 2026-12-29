@@ -42,7 +42,7 @@ unsafe fn table() -> Result<*const usize, String> {
 
 /// Calls the native function with this number on `object`, with `script` as the
 /// code of its arguments. What it returns, if anything.
-unsafe fn call(number: usize, object: *const u8, script: &[u8]) -> Option<u32> {
+pub(super) unsafe fn call(number: usize, object: *const u8, script: &[u8]) -> Option<u32> {
     let table = table().ok()?;
     let native: Native = std::mem::transmute(*table.add(number));
     let quiet = [quiet as *const () as usize; 16];
