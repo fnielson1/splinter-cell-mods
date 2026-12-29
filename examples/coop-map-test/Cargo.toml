@@ -1,0 +1,12 @@
+# An example of loading another map in co-op from a mod. Not released.
+[package]
+name = "coop-map-test"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+splinter-api-sdk = { path = "../../splinter-api-sdk" }

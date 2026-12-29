@@ -200,7 +200,7 @@ pub unsafe extern "system" fn view_area(
 }
 
 pub unsafe extern "system" fn teleport(actor: u32, place: *const [f32; 3]) -> bool {
-    !place.is_null() && actors::teleport(actor, *place)
+    !place.is_null() && crate::moves::teleport(actor, *place)
 }
 
 pub unsafe extern "system" fn light_at(point: *const [f32; 3], light: *mut f32) -> bool {

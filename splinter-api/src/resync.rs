@@ -8,6 +8,8 @@
 //! Every decision follows from the frame number and the values of that frame, so
 //! the two copies always make it alike.
 
+use crate::moves::{self, Moves};
+use crate::world::actors;
 use crate::{draw, frame, log, lock, world};
 use splinter_api_sdk::wide;
 use std::ffi::c_void;
@@ -18,6 +20,10 @@ use std::sync::Mutex;
 const SLOTS: [u32; 3] = [2, 3, 4];
 /// Sent in the first of them to say this copy can resync.
 const MARK: u32 = 0x5C5B_0001;
+/// Sent in the second, while not resyncing, to say this copy also seeds the
+/// random numbers before the check draws one (see `frame`). A copy that does not
+/// send it must not be left to differ, so then neither does it.
+const EARLY: u32 = 0x5C5B_0002;
 /// Frames from the failed check to the copy being taken.
 const CAPTURE: u32 = 4;
 /// Frames from the failed check to the first frame that carries the copy. The
@@ -137,7 +143,7 @@ impl Resync {
             let at = number.checked_sub(running.failed + START)? as usize * 3;
             (at < running.out.len()).then(|| std::array::from_fn(|i| running.out.get(at + i).copied().unwrap_or(0)))
         });
-        chunk.unwrap_or([MARK, 0, 0])
+        chunk.unwrap_or([MARK, EARLY, moves::ABLE])
     }
 
     /// Whether the total starts again with the checksum of frame `number`.
@@ -161,6 +167,13 @@ struct State {
     /// random numbers are seeded anew for every check.
     reseed_from: Option<u32>,
     reseeded: u32,
+    /// The same for seeding before the check's draw.
+    early_from: Option<u32>,
+    /// The same for moving players and guards (see `moves`).
+    moves_from: Option<u32>,
+    moves: Moves,
+    /// The last frame moves were taken from.
+    moved: u32,
 }
 
 /// None while resyncing is off.
@@ -178,7 +191,7 @@ pub fn start() {
     match frame::hook().and_then(|()| world::World::find()) {
         Ok(world) => {
             let panel = draw::panel_create();
-            *lock(&STATE) = Some(State { resync: Resync::default(), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0 });
+            *lock(&STATE) = Some(State { resync: Resync::default(), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, moves: Moves::default(), moved: 0 });
             log("co-op: resyncs instead of disconnecting when both players can");
         }
         Err(message) => log(&format!("co-op: cannot resync: {message}")),
@@ -217,6 +230,10 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         state.resync = Resync::default();
         state.reseed_from = None;
         state.reseeded = 0;
+        state.early_from = None;
+        state.moves_from = None;
+        state.moves = Moves::default();
+        state.moved = 0;
         notice(state.panel, false);
         PERTURB.store(NOTHING, Relaxed);
     }
@@ -232,7 +249,13 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
     }
     // only read when it can matter
     let ask = state.reseed_from.is_none() && number % 64 == 0;
-    let players = if !same || state.resync.running() || ask {
+    // the game starts a mission over, counting again
+    if number < state.moved {
+        state.moves.interrupted();
+        state.moved = 0;
+    }
+    let moving = state.moves_from.is_some_and(|from| number >= from) && number != state.moved;
+    let players = if !same || state.resync.running() || ask || moving {
         let slots = SLOTS.map(|slot| frame::values(session, slot));
         slots[0]
             .iter()
@@ -247,9 +270,23 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
     // both copies see the same values for a frame, so both start at the same one
     if ask && players.iter().all(|p| p.1[0] == MARK) && players.iter().any(|p| p.0 != players[0].0) {
         state.reseed_from = Some(number + 64);
+        state.early_from = seeding_early(&players).then_some(number + 64);
+        state.moves_from = can_move(&players).then_some(number + 64);
         log(&format!("co-op: from frame {} every check has its own random numbers", number + 64));
     }
     let (verdict, events) = state.resync.compared(number, same, &players);
+    if state.resync.running() {
+        // the frames now carry the host's copy
+        state.moves.interrupted();
+    } else if moving {
+        state.moved = number;
+        for (station, words) in by_station(&players) {
+            if let Some((id, place)) = state.moves.heard(station, [words[1], words[2]]) {
+                let made = actors::teleport(id, place);
+                log(&format!("co-op: at frame {number} moved {id:08x} to {place:?}: {made}"));
+            }
+        }
+    }
     for event in events {
         match event {
             Event::Started => {
@@ -305,9 +342,59 @@ pub unsafe fn sending(session: *mut c_void, number: u32) {
     }
 }
 
+/// Whether every player sent that they seed before the check's draw.
+fn seeding_early(players: &[Sent]) -> bool {
+    !players.is_empty() && players.iter().all(|p| p.1[1] == EARLY)
+}
+
+/// Whether the random numbers are to be seeded before the check of frame
+/// `number` draws one.
+pub fn seeds_check(number: u32) -> bool {
+    lock(&STATE).as_ref().and_then(|state| state.early_from).is_some_and(|from| number >= from)
+}
+
+/// Each station once, in the order both copies share.
+fn by_station(players: &[Sent]) -> Vec<Sent> {
+    let mut each = players.to_vec();
+    each.sort_by_key(|p| p.0);
+    each.dedup_by_key(|p| p.0);
+    each
+}
+
+/// Whether every player sent that they can make a move.
+fn can_move(players: &[Sent]) -> bool {
+    !players.is_empty() && players.iter().all(|p| p.1[2] == moves::ABLE)
+}
+
 /// What to send with frame `number`, or None while resyncing is off.
 pub fn values(number: u32) -> Option<[u32; 3]> {
-    lock(&STATE).as_ref().map(|state| state.resync.values(number))
+    lock(&STATE).as_mut().map(|state| {
+        let ready = state.moves_from.is_some_and(|from| number >= from) && !state.resync.running();
+        match ready.then(|| state.moves.next()).flatten() {
+            Some([a, b]) => [MARK, a, b],
+            None => state.resync.values(number),
+        }
+    })
+}
+
+/// Asks both copies to move the player or guard `id` to `place`, a few frames
+/// from now. False when there is no such one, or the partner's copy cannot.
+///
+/// # Safety
+/// Only on the game's thread.
+pub unsafe fn move_both(id: u32, place: [f32; 3]) -> bool {
+    use splinter_api_sdk as sdk;
+    let there = actors::actors().iter().any(|a| a.id == id && matches!(a.kind, sdk::ACTOR_PLAYER | sdk::ACTOR_GUARD));
+    if !place.iter().all(|c| c.is_finite()) || !there {
+        return false;
+    }
+    let mut guard = lock(&STATE);
+    let Some(state) = guard.as_mut() else { return false };
+    if state.moves_from.is_none() {
+        return false;
+    }
+    state.moves.ask((id, place));
+    true
 }
 
 #[cfg(test)]
@@ -400,6 +487,15 @@ mod tests {
         assert_eq!(game.taken[1], [snapshot(3, 0)]);
         assert!(!game.copies[0].running() && !game.copies[1].running());
         assert_eq!(game.total[0], game.total[1]);
+    }
+
+    #[test]
+    fn seeds_before_the_draw_only_when_both_do() {
+        let new = Resync::default().values(1);
+        assert_eq!(new, [MARK, EARLY, moves::ABLE]);
+        assert!(seeding_early(&[(HOST, new), (JOINER, new)]));
+        assert!(!seeding_early(&[(HOST, new), (JOINER, [MARK, 0, 0])]), "a joiner from before");
+        assert!(!seeding_early(&[]));
     }
 
     #[test]

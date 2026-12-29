@@ -7,6 +7,7 @@
 pub mod actors;
 mod natives;
 pub mod objects;
+pub mod second;
 
 use crate::coop;
 use splinter_api_sdk::signature;

@@ -46,7 +46,20 @@ From 1.19.0 a mod can change a level: move guards, remove guards and static
 objects, pause a mission and move the camera. SplinterAPI does none of it by
 itself.
 
-For the Steam version of the game. Provides interface 1.13.
+From 1.20.0 a mod can have co-op load another map than the one chosen in the
+menu, when both players have the same choice. SplinterAPI does none of it by
+itself. Until a mod asks, nothing is sent or changed. When one does, the two
+copies agree over UDP ports 10000 above the game's (below, for a game port from
+32768 up): a VPN needs nothing, straight over the internet let them through too.
+Also from 1.20.0 the random number in the co-op check is restarted before it is
+drawn, when both players have this version, so that sparks and flickering lights
+count for less.
+On such a map both players also have the same list of objectives and notes.
+Also from 1.20.0 a mod, or remote control, can move players and guards in co-op.
+Both copies move them at the same moment, so both players need this version and
+resyncing on.
+
+For the Steam version of the game. Provides interface 1.14.
 
 Install it first, then the mods you want:
   1. Close the game.

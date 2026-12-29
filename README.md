@@ -11,6 +11,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add or make from its own (co-op and single player) |
 | [audio-follow](audio-follow/README.txt) | Moves the sound to the new output when you change it in Windows while playing; needs DSOAL (co-op and single player) |
 | [level-editor](level-editor/README.txt) | Move guards and delete guards or objects from inside a mission, and keep it, also in co-op |
+| [solo-coop](solo-coop/README.txt) | Two players in the solo mission Lighthouse. Not finished |
 
 ## Install
 
@@ -20,13 +21,14 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.13 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.14 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
 | [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
 | [Audio follow](audio-follow/README.txt) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
 | [Level editor](level-editor/README.txt) | `leveleditor-v*` | the level editor. Needs interface 1.13 |
+| [Solo co-op](solo-coop/README.txt) | `solocoop-v*` | Lighthouse for two. Needs interface 1.14 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
@@ -65,6 +67,7 @@ SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
     hd-textures       the texture replacer (an .asi plugin)
     audio-follow      the sound that follows the default output (an .asi plugin)
     level-editor      the in-mission level editor (an .asi plugin)
+    solo-coop         Lighthouse for two players (an .asi plugin)
     examples          mods that only show how, and are not released
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 
@@ -155,6 +158,19 @@ Also from 1.13, to look around a mission outside co-op and Versus:
 `api.mouse_moved()`. Opening another map gives all of it back, and a menu that is
 up has the mouse meanwhile. `api.marks(rects)` draws rectangles over the game,
 such as a crosshair.
+
+From 1.14 a mod can have co-op load another map than the one chosen in the menu:
+`api.coop_map("01_Panama", Some("01_Lighthouse"))`, with `None` to take it back.
+The other map is loaded only when both players' mods name the same one, and
+otherwise both get the menu's map and are told. A map made for one player gets a
+second Sam. Nothing on disk changes. Call it when the mod loads, also with
+`None`, and again when the choice changes. The copies agree over UDP ports of
+their own, 10000 above the game's (below, for a game port from 32768 up), so
+playing straight over the internet needs those let through too; a VPN needs
+nothing. `examples/coop-map-test` takes the maps from a text file.
+
+A solo mission is not finished by that alone: what its scripts expect of one
+player still has to be put right.
 
 Settings appear under Settings > Controls in the order they are added:
 

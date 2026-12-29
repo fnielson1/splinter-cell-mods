@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 13;
+pub const MINOR: u32 = 14;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -441,6 +441,10 @@ pub struct Table {
     pub on_texture: extern "system" fn(callback: TextureFn) -> bool,
     /// Moves a player or guard. False when it is not there, is neither or would
     /// not move. Only on the game's thread.
+    ///
+    /// In co-op they are moved in both copies, a few frames later, so true says
+    /// only that the move was taken. False when the partner's copy cannot do it
+    /// or resyncing is off.
     pub teleport: unsafe extern "system" fn(actor: u32, place: *const [f32; 3]) -> bool,
     // added in 1.13
     /// Only on the game's thread.
@@ -470,6 +474,10 @@ pub struct Table {
     /// Draws these rectangles (left, top, right, bottom in pixels) over the
     /// game until the next call. No rectangles takes them away.
     pub marks: unsafe extern "system" fn(rects: *const [i32; 4], count: usize),
+    // added in 1.14
+    /// Has a co-op mission load the map `to` where the menu chose `from`, when
+    /// both players' mods say the same. An empty `to` takes it back.
+    pub coop_map: unsafe extern "system" fn(from: *const u16, from_len: usize, to: *const u16, to_len: usize) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot
