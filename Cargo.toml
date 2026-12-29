@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["audio-follow", "cheats", "examples/menu-test", "examples/world-test", "hd-textures", "ip-overlay", "menu-mouse", "splinter-api", "splinter-api-sdk"]
+members = ["audio-follow", "cheats", "examples/level-test", "examples/menu-test", "examples/world-test", "hd-textures", "ip-overlay", "level-editor", "menu-mouse", "splinter-api", "splinter-api-sdk"]
 
 [profile.release]
 panic = "abort"

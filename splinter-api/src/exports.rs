@@ -3,7 +3,7 @@
 use crate::automation::{self, Goal, Outcome, Query};
 use crate::input::{self, Key};
 use crate::screen::{self, Control};
-use crate::world::actors;
+use crate::world::{actors, objects};
 use crate::{draw, resync};
 use splinter_api_sdk as sdk;
 use std::ffi::c_void;
@@ -216,4 +216,47 @@ pub unsafe extern "system" fn actor_light(actor: u32, light: *mut f32) -> bool {
     let Some(found) = actors::actor_light(actor).filter(|_| !light.is_null()) else { return false };
     *light = found;
     true
+}
+
+/// Calls `with` with an object whose texts last until it returns.
+fn lend_object(o: &objects::Object, with: impl FnOnce(&sdk::Object)) {
+    let wide: [Vec<u16>; 2] = [&o.name, &o.class].map(|s| s.encode_utf16().collect());
+    let text = |i: usize| sdk::Text { ptr: wide[i].as_ptr(), len: wide[i].len() };
+    with(&sdk::Object {
+        name: text(0),
+        class: text(1),
+        position: o.position,
+        radius: o.radius,
+        height: o.height,
+        flags: o.flags,
+    })
+}
+
+pub unsafe extern "system" fn read_objects(object: sdk::ObjectFn, context: *mut c_void) {
+    for found in objects::objects() {
+        lend_object(&found, |o| object(context, o));
+    }
+}
+
+pub unsafe extern "system" fn aim(
+    from: *const [f32; 3],
+    to: *const [f32; 3],
+    object: sdk::ObjectFn,
+    context: *mut c_void,
+) -> bool {
+    if from.is_null() || to.is_null() {
+        return false;
+    }
+    let Some(found) = objects::aim(*from, *to) else { return false };
+    lend_object(&found, |o| object(context, o));
+    true
+}
+
+pub unsafe extern "system" fn move_object(name: *const u16, len: usize, place: *const [f32; 3]) -> bool {
+    let name = read(sdk::Text { ptr: name, len });
+    name.is_some_and(|name| !place.is_null() && objects::move_object(&name, *place))
+}
+
+pub unsafe extern "system" fn remove_object(name: *const u16, len: usize) -> bool {
+    read(sdk::Text { ptr: name, len }).is_some_and(|name| objects::remove_object(&name))
 }

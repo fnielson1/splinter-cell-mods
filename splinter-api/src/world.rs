@@ -5,6 +5,8 @@
 //! moved with the engine's own functions, so that it keeps track of where they are.
 
 pub mod actors;
+mod natives;
+pub mod objects;
 
 use crate::coop;
 use splinter_api_sdk::signature;

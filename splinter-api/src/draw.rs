@@ -283,6 +283,25 @@ struct Frame {
     boxes: Vec<Box2d>,
 }
 
+/// Rectangles a mod has drawn over the game.
+static MARKS: Mutex<Vec<Rect>> = Mutex::new(Vec::new());
+/// The most of them.
+const MOST_MARKS: usize = 1024;
+
+/// # Safety
+/// `rects` must point to `count` rectangles as left, top, right and bottom, or
+/// `count` be zero.
+pub unsafe extern "system" fn marks(rects: *const [i32; 4], count: usize) {
+    let given = if count == 0 || rects.is_null() { &[] } else { std::slice::from_raw_parts(rects, count.min(MOST_MARKS)) };
+    let (w, h) = (SCREEN_W.load(Relaxed) as i32, SCREEN_H.load(Relaxed) as i32);
+    *lock(&MARKS) = given
+        .iter()
+        .map(|&[x1, y1, x2, y2]| Rect { x1: x1.clamp(0, w), y1: y1.clamp(0, h), x2: x2.clamp(0, w), y2: y2.clamp(0, h) })
+        .filter(|r| r.x2 > r.x1 && r.y2 > r.y1)
+        .collect();
+    hooks::requested();
+}
+
 static FRAME: Mutex<Frame> = Mutex::new(Frame { built: None, boxes: Vec::new() });
 
 /// Where the box around `w` by `h` of text goes: in the top-right corner, below
@@ -372,7 +391,7 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
             }
         }
     }
-    if frame.boxes.iter().all(|b| b.text.is_empty()) {
+    if frame.boxes.iter().all(|b| b.text.is_empty()) && lock(&MARKS).is_empty() {
         return;
     }
 
@@ -390,6 +409,10 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
     for b in frame.boxes.iter().filter(|b| !b.text.is_empty()) {
         clear(device, 1, &b.background, TARGET, 0xFF10_1418, 1.0, 0);
         clear(device, b.text.len() as u32, b.text.as_ptr(), TARGET, 0xFF80_FF80, 1.0, 0);
+    }
+    let marks = lock(&MARKS);
+    if !marks.is_empty() {
+        clear(device, marks.len() as u32, marks.as_ptr(), TARGET, 0xFFFF_D030, 1.0, 0);
     }
     if restore {
         set(device, &mut old);

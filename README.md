@@ -10,6 +10,7 @@ Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 | [cheats](cheats/README.txt) | Cheats switched in the settings; so far invisibility to the guards (co-op and single player) |
 | [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add or make from its own (co-op and single player) |
 | [audio-follow](audio-follow/README.txt) | Moves the sound to the new output when you change it in Windows while playing; needs DSOAL (co-op and single player) |
+| [level-editor](level-editor/README.txt) | Move guards and delete guards or objects from inside a mission, and keep it, also in co-op |
 
 ## Install
 
@@ -19,12 +20,13 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.12 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.13 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
 | [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
 | [Audio follow](audio-follow/README.txt) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
+| [Level editor](level-editor/README.txt) | `leveleditor-v*` | the level editor. Needs interface 1.13 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
@@ -62,6 +64,7 @@ SplinterAPI's version is not its interface version (`MAJOR.MINOR` in
     cheats            the cheats (an .asi plugin)
     hd-textures       the texture replacer (an .asi plugin)
     audio-follow      the sound that follows the default output (an .asi plugin)
+    level-editor      the in-mission level editor (an .asi plugin)
     examples          mods that only show how, and are not released
     asi-loader        packages Ultimate ASI Loader, which loads the mods
 
@@ -131,6 +134,27 @@ viewer, or below 0 to leave light out. `api.light_at(point)` and
 shadows. How long a guard takes to notice is not considered.
 `examples/world-test` writes who sees you and how much ground a neighbour
 watches.
+
+From 1.13 a mod can change the level. `api.objects()` lists the guards and static
+objects by the map's names for them, `api.aim(from, to)` gives the first one on a
+line, `api.move_object(name, place)` moves a guard and `api.remove_object(name)`
+removes a guard, with their gun, or a static object. Static objects cannot be
+moved: the game goes on drawing them where they were. Call all four on the game's
+thread.
+
+In co-op both copies have to make the same change on the same frame, so moving
+and removing work there only inside `api.on_level(want, ready)`: `ready` is
+called once a mission (and again after a saved game is loaded), and in co-op only tells the mod to make its changes when
+`want` gave the same fingerprint of them on both copies (0 for nothing to change).
+While only one player has changes, settings shared with `add_shared_flag` stay off. `examples/level-test`
+makes changes from a text file.
+
+Also from 1.13, to look around a mission outside co-op and Versus:
+`api.pause(on)`, `api.set_camera(view)` and `api.release_camera()` (with
+`api.camera()` for where it is), and `api.capture_mouse(on)` with
+`api.mouse_moved()`. Opening another map gives all of it back, and a menu that is
+up has the mouse meanwhile. `api.marks(rects)` draws rectangles over the game,
+such as a crosshair.
 
 Settings appear under Settings > Controls in the order they are added:
 

@@ -42,7 +42,11 @@ the session. To turn it off, add to System\scripts\SplinterAPI.ini on both PCs:
   [coop]
   whistle=0
 
-For the Steam version of the game. Provides interface 1.12.
+From 1.19.0 a mod can change a level: move guards, remove guards and static
+objects, pause a mission and move the camera. SplinterAPI does none of it by
+itself.
+
+For the Steam version of the game. Provides interface 1.13.
 
 Install it first, then the mods you want:
   1. Close the game.
