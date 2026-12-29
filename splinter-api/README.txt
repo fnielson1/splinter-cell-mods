@@ -20,6 +20,8 @@ System\scripts\SplinterAPI.ini on both PCs:
 Third, from 1.8.0 a mod can have both co-op players follow the host's setting,
 which Cheats uses for invisibility. From 1.21.0 there can
 be several such settings, which Cheats 1.4.0 needs for invulnerability in co-op.
+1.21.1 gives the scripts of a swapped co-op map its own name, without which
+Lighthouse cannot be finished.
 
 Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
 tries to bring them back together instead of ending the session. Both copies take

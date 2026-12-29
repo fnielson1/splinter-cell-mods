@@ -188,3 +188,28 @@ New mod and a new SplinterAPI version; removing the mod's `.asi` returns co-op t
 - With the mod installed and its setting off: co-op Panama and Seoul loaded and ran, and single player Lighthouse had
   one Sam and its usual objectives.
 
+### The mission's variables (found while doing 3.3)
+
+With SplinterAPI 1.21.0 and older Lighthouse cannot be finished in co-op. The level's start-up script makes the
+mission's variables from the map's name, which was still Panama's, so it made `V01_Panama`. Every
+`V01_Lighthouse(Level.VarObject)` in the mission scripts was then empty: completed objectives were never counted and
+extraction never opened. It did not show as an error or a difference between the copies.
+
+SplinterAPI 1.21.1 hooks the native `GetCurrentMapName` (number 1419) and gives the chosen map's name while a swapped
+mission is on. Its three script callers are the variables, the loadout by map and the interaction text. The table entry
+is empty when mods start, so the hook is placed when the map is first opened.
+
+With the fix, the joining player alone, moved by teleport and walking the last steps:
+
+| Done | Result, in both copies |
+|---|---|
+| Server computer | P_10 complete |
+| Walking into Morgenholt's room | P_20 removed |
+| Radio operator grabbed, questioned, taken down (he died) | arms source found, extraction listed |
+| Guard at the top taken down (he died), lamp switched off | extraction opens |
+| A door at the foot of the lighthouse | opens |
+| Call extraction | Mission Complete on both, no difference or disconnect |
+
+Still not seen: the labels of an `EAIZone` (front courtyard, torture loop) and the `MorgenholtTorture` volume did not
+fire on the routes tried. The dungeon zone did not fire on the same walk in single player either; the courtyard one was
+not compared. None is needed to finish.

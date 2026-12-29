@@ -2,16 +2,14 @@ Solo co-op for Splinter Cell Chaos Theory
 =========================================
 Two players play the solo mission Lighthouse together.
 
-Not finished: the mission has not been played to its end with two players, so it
-may not be possible to finish it.
+Not finished: the mission has not been played through by two people. In testing,
+with the joining player moved from place to place, it was finished: that player
+used the computer and a door, questioned a guard, switched the lamp off and
+called the extraction, and both players got Mission Complete.
 
-Checked: the joining player can scan the crates, use the computer, grab and
-interrogate a guard and be seen by guards, and both players have the same
-objectives and notes. Not checked: extraction, the end of the mission and the
-doors. "Rescue Morgenholt" may stay on the list after you reach them.
-
-Needs SplinterAPI 1.20.0 or newer (interface 1.14), which is a separate download
-and also has the ASI loader. Install it first. Both players need both.
+Needs SplinterAPI 1.21.1 or newer, which is a separate download and also has the
+ASI loader. Install it first. Both players need both. With an older SplinterAPI
+the mission cannot be finished.
 
 Install: close the game, then extract this zip into the game folder (in Steam,
 right-click the game, then Manage > Browse local files). Updating is the same,

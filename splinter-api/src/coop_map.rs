@@ -9,13 +9,15 @@
 //! have heard each other. Nothing is sent unless a mod has named a map.
 //!
 //! The game is then given the other map's files when it opens the chosen one's.
-//! It still calls the mission by the chosen one's name and looks up its text
-//! under that, so those lookups are given the other name too. Nothing on disk
-//! changes.
+//! It still calls the mission by the chosen one's name. Its scripts ask for that
+//! name, to make the mission's variables among other things, and get the other
+//! one. Its text is also looked up under the name, so those lookups are given the
+//! other one too. Nothing on disk changes.
 
-use crate::{draw, frame, hooks, lock, log, net, world};
+use crate::{draw, frame, hooks, lock, log, net, world, world::natives};
 use splinter_api_sdk::{is_versus, signature, wide};
 use std::collections::BTreeMap;
+use std::ffi::c_void;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
@@ -54,6 +56,8 @@ const LOCALIZE: &str = "81 ec 04 02 00 00 a1 ?? ?? ?? ?? 89 84 24 00 02 00 00 a1
 
 type LocalizeFn = unsafe extern "C" fn(*const u16, *const u16, *const u16, *const u16, i32, i32) -> *const u16;
 static LOCALIZED: AtomicUsize = AtomicUsize::new(0);
+/// The game's function that scripts ask for the map's name.
+static NAMED: AtomicUsize = AtomicUsize::new(0);
 
 /// Whether the file and network hooks are needed.
 pub fn wanted() -> bool {
@@ -144,6 +148,45 @@ unsafe extern "C" fn on_localize(section: *const u16, key: *const u16, file: *co
         // the game copies what it needs from the name before it returns
         Some(other) => game(section, key, wide(&other).as_ptr(), language, optional, place),
         None => game(section, key, file, language, optional, place),
+    }
+}
+
+/// Not done with the other hooks: the game fills its table of functions later,
+/// though before it opens a map.
+fn hook_name() {
+    static HOOKED: Once = Once::new();
+    HOOKED.call_once(|| {
+        let hooked = unsafe { natives::at(natives::MAP_NAME) }.and_then(|function| {
+            let ok = unsafe { hooks::create_at(function, on_map_name as *const (), &NAMED) && hooks::enable() };
+            ok.then_some(()).ok_or_else(|| "the hook failed".into())
+        });
+        if let Err(message) = hooked {
+            log(&format!("co-op map: its scripts take it for the menu's map: {message}"));
+        }
+    });
+}
+
+/// The name scripts are given instead of `name`, when it is that of a map that was
+/// swapped. What follows a dot is kept.
+fn map_name(choices: &BTreeMap<String, String>, decided: &BTreeMap<String, bool>, name: &str) -> Option<String> {
+    let (map, rest) = name.split_at(name.find('.').unwrap_or(name.len()));
+    Some(renamed(choices, decided, map)? + rest)
+}
+
+/// The mission's variables are a script class named after the map, so a swapped
+/// map left with the menu's name has none, and its objectives are never counted.
+unsafe extern "thiscall" fn on_map_name(object: *const u8, frame: *mut c_void, result: *mut c_void) {
+    let game: natives::Native = std::mem::transmute(NAMED.load(Relaxed));
+    game(object, frame, result);
+    let text = &*result.cast::<natives::Text>();
+    if !active() || text.len <= 1 {
+        return;
+    }
+    let name = String::from_utf16_lossy(std::slice::from_raw_parts(text.data, text.len as usize - 1));
+    let choices = lock(&CHOICES).clone();
+    let other = map_name(&choices, &lock(&DECIDED), &name);
+    if let Some(other) = other.filter(|other| other.is_ascii()) {
+        natives::assign(object, result, &other);
     }
 }
 
@@ -275,6 +318,7 @@ fn decide(from: &str) -> bool {
         log(&format!("co-op map: {message}"));
     }
     if both {
+        hook_name();
         log(&format!("co-op map: loading the map chosen for {from}"));
     } else {
         log(&format!("co-op map: the partner has not chosen the same, loading {from}"));
@@ -319,6 +363,17 @@ mod tests {
         let mut all = BTreeMap::new();
         assert!(choose(&mut all, "01_Panama", "01_Lighthouse"));
         all
+    }
+
+    #[test]
+    fn scripts_are_given_the_name_of_the_map_that_was_loaded() {
+        let choices = BTreeMap::from([("01_panama".to_string(), "01_lighthouse".to_string())]);
+        let swapped = BTreeMap::from([("01_panama".to_string(), true)]);
+        let of = |name: &str| map_name(&choices, &swapped, name);
+        assert_eq!(of("01_Panama").as_deref(), Some("01_lighthouse"));
+        assert_eq!(of("01_Panama.unr").as_deref(), Some("01_lighthouse.unr"));
+        assert_eq!(of("02_Seoul"), None);
+        assert_eq!(map_name(&choices, &BTreeMap::new(), "01_Panama"), None, "not swapped");
     }
 
     #[test]
