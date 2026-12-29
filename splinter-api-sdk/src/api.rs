@@ -201,8 +201,9 @@ impl SplinterApi {
 
     /// Has both copies of a co-op game follow the host's setting: `want` says what
     /// this player has set, and `apply` gets what to use. Off unless both players
-    /// have this. Outside co-op `apply` is not called. One mod can do this. Needs
-    /// 1.4.
+    /// have this. Outside co-op `apply` is not called. SplinterAPI 1.21.0 takes
+    /// several, matched between the players by the order registered; an older one
+    /// takes one and returns false for the next. Needs 1.4.
     pub fn add_shared_flag(self, want: CheckboxGetFn, apply: SharedFn) -> bool {
         self.has(4) && unsafe { ((*self.0).add_shared_flag)(want, apply) }
     }
