@@ -13,6 +13,7 @@ $parts = [ordered]@{
     menumouse   = @{ Folder = 'menu-mouse';   Name = 'MenuMouse' }
     cheats      = @{ Folder = 'cheats';       Name = 'Cheats' }
     hdtextures  = @{ Folder = 'hd-textures';  Name = 'HDTextures' }
+    audiofollow = @{ Folder = 'audio-follow'; Name = 'AudioFollow' }
 }
 
 function Get-PartVersion([string]$key) {
