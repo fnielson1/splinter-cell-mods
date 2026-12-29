@@ -52,7 +52,7 @@ dependencies = [
 
 [[package]]
 name = "level-editor"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "splinter-api-sdk",
  "windows-sys",

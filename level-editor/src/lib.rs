@@ -98,14 +98,16 @@ extern "system" fn want() -> u32 {
 extern "system" fn ready(apply: u8) {
     let Some(me) = MOD.get() else { return };
     let saved = state().as_ref().map(|s| s.saved.clone()).unwrap_or_default();
-    if apply == 0 && !saved.is_empty() {
+    // only in co-op, when what the copies would change differs: so one of them
+    // has changes, though it may be the other one
+    if apply == 0 {
         me.files.log("co-op: the players' level files differ, so nothing is changed");
         if let Some(state) = state().as_mut() {
             say(state, "Level files differ between the players: nothing is changed");
         }
         return;
     }
-    if apply == 0 || saved.is_empty() {
+    if saved.is_empty() {
         return;
     }
     let failed = changes::apply(&saved, |name, change| match change {
