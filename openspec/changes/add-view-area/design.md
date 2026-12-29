@@ -33,3 +33,8 @@
 - The time a guard takes to notice is not considered, nor how moving or crouching change it.
 - Not seen in game: a guard noticing or missing someone at either side of the limit, whether the game's own cameras and turrets are blinded by smoke as their area here is, glass,
   and co-op.
+
+## Co-op (Seoul 3, 2026-12-29)
+
+A turret's area was the same in both copies. Two guards' areas differed at the edges: their eyes were 2 to 4 units
+apart between the copies. Smoke in front of a camera and a turret is still not tried.
