@@ -8,4 +8,4 @@
 
 - [x] 2.1 Lighthouse: the pack is replaced, the box switches it off on the next start
 - [x] 2.2 Missions 2 to 4 with their own packs, and a swap within one session
-- [ ] 2.3 Co-op
+- [x] 2.3 Co-op

@@ -14,3 +14,9 @@
 - `seen` is geometry: light, smoke and how long a guard takes to notice are not considered. `target` and the
   alerted flag say what the game itself has noticed.
 - Not seen in game: a turret, an alerted or searching guard, a guard who is down, two PCs.
+
+## Seen in game (co-op Seoul 3, 2026-12-29, the joining player)
+
+- A guard: alerted flag, target and shooting. Another knocked out: down and dead, sees no one, empty area.
+- A turret: alerted, with the player as its target, in both copies.
+- A wall: the same guard's answer for the player just short of it and just past it differed only in SIGHT_CLEAR.

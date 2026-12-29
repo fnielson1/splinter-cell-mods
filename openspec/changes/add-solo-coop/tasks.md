@@ -18,7 +18,7 @@
 
 - [x] 3.1 Create the `solo-coop` crate with its setting, README.txt and packaging in build.ps1, release.ps1 and the release workflow; verify the built zip installs and Lighthouse starts from Panama's menu entry
 - [x] 3.2 Walk through Lighthouse in single player and list in design.md every objective, door and event that depends on the one Sam; verify the list covers every objective the mission shows
-- [ ] 3.3 Correct each listed item so either player triggers it once; verify each with two copies, the player other than the original triggering it
+- [x] 3.3 Correct each listed item so either player triggers it once; verify each with two copies, the player other than the original triggering it
 - [x] 3.4 Check guards, cameras and alarms notice the second Sam; verify with each player walking into a guard's view
 - [x] 3.5 Check a save made and loaded in the co-op mission; verify it loads, or document in README.txt that it does not
 

@@ -210,6 +210,16 @@ With the fix, the joining player alone, moved by teleport and walking the last s
 | A door at the foot of the lighthouse | opens |
 | Call extraction | Mission Complete on both, no difference or disconnect |
 
-Still not seen: the labels of an `EAIZone` (front courtyard, torture loop) and the `MorgenholtTorture` volume did not
-fire on the routes tried. The dungeon zone did not fire on the same walk in single player either; the courtyard one was
-not compared. None is needed to finish.
+### The area triggers
+
+The labels not seen above had not been reached: the game works, in co-op, with either player.
+
+| Trigger | What it takes | Seen with the joining player |
+|---|---|---|
+| Volume `MorgenholtTorture` | touching a thin box, x 6733 to 6773, y -4109 to -3853, z 641 to 897 | walked through: `gStartTorture` 1 |
+| Zone `TortureChamber` | walking out of one of its two portal volumes into it (x about 6175 upper, 5830 lower) | walked through the upper one: `TortureTriggered` 1 |
+| Zone `FrontCourtyard` | the same, with its own three portals | ran (`DataObjSet` 1), most likely on leaving the torture zone |
+
+A zone's enter label is decided as a player leaves a portal volume, so a teleport into the zone never counts, and one
+beside the torture volume does not touch it. Entering the courtyard also removes Rescue Morgenholt when his room was
+not reached first; that is the mission's own script (`GrimDataObj`).
