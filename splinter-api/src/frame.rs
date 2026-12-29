@@ -96,11 +96,15 @@ unsafe extern "thiscall" fn on_checksum(session: *mut c_void) -> u32 {
 }
 
 unsafe fn seed(value: u32) {
+    with_world(|world| world.reseed(value));
+}
+
+fn with_world(with: impl FnOnce(&world::World)) {
     // used on the game's thread only
     thread_local!(static WORLD: Option<world::World> = world::World::find().ok());
     WORLD.with(|world| {
         if let Some(world) = world {
-            world.reseed(value);
+            with(world);
         }
     });
 }
@@ -166,6 +170,9 @@ unsafe extern "thiscall" fn on_compare(session: *mut c_void, slot: u32) -> u8 {
     if slot == CHECK && coop::in_coop() {
         let frame = coop::frames().0;
         whistle::running(frame);
+        if coop_map::active() {
+            with_world(|world| unsafe { world::second::one_list(world) });
+        }
         same = resync::compared(session, frame, same != 0) as u8;
         if same != 0 {
             shared::compared(session, frame);

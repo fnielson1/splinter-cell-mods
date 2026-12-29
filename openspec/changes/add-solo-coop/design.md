@@ -122,15 +122,38 @@ Later, with Cheats' invisibility on (the host's box covers both):
 | Checked | Result |
 |---|---|
 | Grabbing a guard from behind (the second player) | works, both copies agree |
-| Interrogating him | works; the note is in the second player's list only, not the first's |
+| Interrogating him | works; the note was in the second player's list only (since fixed, see below) |
 | Quick Save, then Quick Load | both copies return to the saved places and stay in step |
 | Quick Load after closing and reopening the game | greyed out, though the save files remain |
 
-Not compared with an unmodded co-op mission: whether notes go to one player only, and whether a co-op save ever
-survives closing the game.
+Not compared with an unmodded co-op mission: whether a co-op save ever survives closing the game.
 
-Not reached: the computer (P_10), the interrogations that feed P_30 and the radio, extraction and the end of the
-mission, the other crates, doors, and guards noticing the second player.
+A further run, again moving the second player with teleport:
+
+| Checked | Result |
+|---|---|
+| Crates | all five offer SCAN CRATE to the second player |
+| The server computer | the second player can use it: files open, Grimsdottir speaks |
+| P_10 after using it | **shown complete to the first player only**; the second still lists it open |
+| Radio guard, grabbed, interrogated, knocked out | works; its conversation starts |
+| Morgenholt's room | P_20 stays listed for both, though the script removes it on entry; the call was not heard this time |
+| Guards, invisibility off | shot the second player down, then the first; both copies showed MISSION FAILED |
+| Cameras and alarms | the map has none |
+| Staying in step | no difference between the copies in over 70,000 frames |
+
+**Cause and fix of the P_10 row:** each player's controller has its own list of objectives and notes
+(`EPlayerController.MISSION`, an `EMissionManager`), and a script (`EPattern`) writes to the list of the player it is
+tied to at that moment, which changes with who set it off. So entries could go to either list, and a completion written
+to the list without the objective did nothing. On a swapped map `second::one_list` points both controllers at the list
+with entries, before each frame on both copies.
+
+Checked after the fix, replaying the same steps: one list in each copy, both screens show P_10 complete, the note from
+the second player's interrogation is on both players' note pages, and it all holds after Quick Save and Quick Load.
+
+**Open:** why P_20 stays listed. Compare with single player Lighthouse at the same spot.
+
+Not reached: P_30 (the file cabinet in the upper keep could not be used, because a teleported player could not walk
+there), the lighthouse lamp, extraction and the end of the mission, and doors.
 
 ## Moving players in co-op
 

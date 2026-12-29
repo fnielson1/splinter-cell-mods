@@ -5,12 +5,16 @@
 //! is made where the game reads it, and a second start is placed beside the
 //! only one. The audio then asks for a listener it does not have yet, and is
 //! told there is nothing.
+//!
+//! The game also gives each player their own list of objectives and notes, and a
+//! script writes to the list of whoever last set it off. A solo map's scripts
+//! count on there being one Sam, so both players are given the same list.
 
 use super::{natives, pointer, word, World, CLASS, NAME};
 use crate::log;
 use splinter_api_sdk::signature;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
+use std::sync::{Mutex, OnceLock};
 
 /// Code found by what surrounds it, with how far in the bytes to change are.
 struct Site {
@@ -203,6 +207,72 @@ unsafe extern "C" fn no_listener() {
     )
 }
 
+/// In an object, its place in the game's array of objects.
+const INDEX: usize = 0x04;
+/// In a player's list, how many objectives it has.
+const ENTRIES: usize = 0xAC;
+/// How many frames pass before the players are looked for again.
+const LOOK_AGAIN: u32 = 30;
+
+/// The two players' controllers, each with its place in the array of objects.
+static PLAYERS: Mutex<Option<[(u32, usize); 2]>> = Mutex::new(None);
+static WAIT: AtomicU32 = AtomicU32::new(0);
+
+/// The two players' controllers, in the order of their names.
+unsafe fn players(world: &World) -> Option<[*const u8; 2]> {
+    let objects = World::items(world.objects);
+    let mut known = crate::lock(&PLAYERS);
+    // the array is asked first: a controller of a mission that ended is gone
+    if let Some(both) = *known {
+        if both.iter().all(|&(at, player)| objects.get(at as usize) == Some(&(player as *const u8))) {
+            return Some(both.map(|(_, player)| player as *const u8));
+        }
+        *known = None;
+    }
+    if WAIT.load(Relaxed) > 0 {
+        WAIT.fetch_sub(1, Relaxed);
+        return None;
+    }
+    WAIT.store(LOOK_AGAIN, Relaxed);
+    let class = world.number("ECoopPlayerController")?;
+    let mut found: Vec<*const u8> =
+        objects.iter().copied().filter(|&o| !o.is_null() && World::is_a(o, class)).collect();
+    // the class's defaults are one more object of the class, with no list
+    found.retain(|&o| list_of(world, o).is_some_and(|(_, list)| !list.is_null()));
+    found.sort_by_key(|&o| world.text(word(o, NAME)).to_vec());
+    let &[first, second] = found.as_slice() else { return None };
+    *known = Some([first, second].map(|p| (word(p, INDEX), p as usize)));
+    Some([first, second])
+}
+
+/// Where a player keeps their list, and the list.
+unsafe fn list_of(world: &World, player: *const u8) -> Option<(usize, *const u8)> {
+    let at = world.variable(player, "MISSION")?;
+    Some((at, pointer(player, at)))
+}
+
+/// Which of two lists both players are to use, the first being 0: the one with
+/// more in it, which is the one the mission began to write. None while neither
+/// has anything.
+fn chosen(entries: [u32; 2]) -> Option<usize> {
+    (entries != [0, 0]).then_some((entries[1] > entries[0]) as usize)
+}
+
+/// Gives both players one list of objectives and notes. Called before each
+/// co-op frame on a map made for one, on both copies alike.
+pub unsafe fn one_list(world: &World) {
+    let Some(both) = players(world) else { return };
+    let [Some(first), Some(second)] = both.map(|p| list_of(world, p)) else { return };
+    let lists = [first.1, second.1];
+    if lists[0] == lists[1] || lists.iter().any(|l| l.is_null()) {
+        return;
+    }
+    let Some(keep) = chosen(lists.map(|l| word(l, ENTRIES))) else { return };
+    let (other, at) = (1 - keep, [first.0, second.0]);
+    both[other].add(at[other]).cast_mut().cast::<*const u8>().write_unaligned(lists[keep]);
+    log("co-op map: both players share one list of objectives");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,6 +285,14 @@ mod tests {
                 assert_eq!(pattern[site.at + i], Some(byte), "{}", site.pattern);
             }
         }
+    }
+
+    #[test]
+    fn the_list_the_mission_wrote_is_shared() {
+        assert_eq!(chosen([0, 0]), None);
+        assert_eq!(chosen([3, 0]), Some(0));
+        assert_eq!(chosen([0, 3]), Some(1));
+        assert_eq!(chosen([3, 3]), Some(0));
     }
 
     #[test]

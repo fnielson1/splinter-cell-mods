@@ -54,6 +54,7 @@ copies agree over UDP ports 10000 above the game's (below, for a game port from
 Also from 1.20.0 the random number in the co-op check is restarted before it is
 drawn, when both players have this version, so that sparks and flickering lights
 count for less.
+On such a map both players also have the same list of objectives and notes.
 Also from 1.20.0 a mod, or remote control, can move players and guards in co-op.
 Both copies move them at the same moment, so both players need this version and
 resyncing on.

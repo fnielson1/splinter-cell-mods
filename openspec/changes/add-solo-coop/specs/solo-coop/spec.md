@@ -27,7 +27,7 @@ completing the mission SHALL end it for both.
 
 #### Scenario: Either player
 - **WHEN** one player does what an objective asks while the other is elsewhere
-- **THEN** the objective is completed for both
+- **THEN** the objective is completed for both, and both players' objective and note screens show it
 
 #### Scenario: A door or event made for one Sam
 - **WHEN** either player reaches a place that opens a door or starts an event
