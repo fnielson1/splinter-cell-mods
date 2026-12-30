@@ -27,6 +27,7 @@ list a scrollbar when it is too long, and starts the second player where Sam
 fits on Hokkaido and Battery.
 1.24.0 lets mods choose where the game's UDP sockets are bound, which IP overlay
 1.2.0 uses for its port and adapter.
+1.24.1 numbers the two Seoul missions in the co-op list: SEOUL 1 and SEOUL 2.
 
 Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
 tries to bring them back together instead of ending the session. Both copies take
