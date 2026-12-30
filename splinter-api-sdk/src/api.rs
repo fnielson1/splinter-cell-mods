@@ -164,6 +164,21 @@ impl SplinterApi {
         unsafe { ((*self.0).on_network)(send, receive, connect) }
     }
 
+    /// Lets a mod bind the game's UDP sockets to another address or port, such
+    /// as one adapter's. The game is told what it asked for. What it sends, and
+    /// whom it hears from, still have to be changed to match with `on_network`.
+    /// False before 1.17.
+    pub fn on_bind(self, callback: BindFn) -> bool {
+        self.has(17) && unsafe { ((*self.0).on_bind)(callback) }
+    }
+
+    /// Lets a mod hide some of this PC's addresses from the game, which picks
+    /// one of those it knows for others to join. When all would be hidden, none
+    /// is. False before 1.17.
+    pub fn on_address(self, callback: AddressFn) -> bool {
+        self.has(17) && unsafe { ((*self.0).on_address)(callback) }
+    }
+
     /// Gives each still texture the game loads, a few seconds after it has
     /// stopped creating them, on its thread. Register before the game starts its
     /// graphics. False in Versus, or before 1.12.

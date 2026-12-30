@@ -3,6 +3,7 @@
 //! An ASI plugin that shows the IP addresses on top of the game and joins a host
 //! by a typed address. SplinterAPI does the hooking for it.
 
+mod form;
 mod info;
 mod input;
 mod redirect;
@@ -69,6 +70,7 @@ pub extern "system" fn InitializeASI() {
             Err(message) => return settings::log(&message),
         };
         redirect::load_join_ip();
+        redirect::load_local();
         let (Some(panel), Some(capture)) = (api.panel(), api.capture()) else {
             return settings::log("SplinterAPI cannot draw or capture the keyboard: see SplinterAPI.log");
         };
@@ -77,6 +79,11 @@ pub extern "system" fn InitializeASI() {
         let heard = api.on_network(Some(redirect::on_send), Some(redirect::on_receive), Some(redirect::on_connect));
         if !(heard && api.on_map(redirect::on_map) && api.on_frame(screen::frame)) {
             settings::log("SplinterAPI refused a registration: see SplinterAPI.log");
+        }
+        if !versus() && !(api.on_bind(redirect::on_bind) && api.on_address(redirect::on_address)) {
+            input::no_local_choice();
+            redirect::set_unavailable();
+            settings::log("the port and the adapter need SplinterAPI 1.24.0 or newer");
         }
     });
 }

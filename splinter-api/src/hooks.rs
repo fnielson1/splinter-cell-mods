@@ -1,6 +1,6 @@
 //! Creating hooks, and installing those that wait for the game to start.
 
-use crate::{draw, keyboard, log, maps, net};
+use crate::{bind, draw, keyboard, log, maps, net};
 use minhook::MinHook;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
@@ -68,6 +68,7 @@ fn install() {
     unsafe {
         keyboard::install();
         net::install();
+        bind::install();
         maps::install();
     }
 }

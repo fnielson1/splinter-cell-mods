@@ -14,7 +14,7 @@
 //! one. Its text is also looked up under the name, so those lookups are given the
 //! other one too. Nothing on disk changes.
 
-use crate::{draw, frame, hooks, lock, log, mission_list, net, world, world::natives};
+use crate::{bind, draw, frame, hooks, lock, log, mission_list, net, world, world::natives};
 use splinter_api_sdk::{is_versus, signature, wide};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -22,7 +22,7 @@ use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Networking::WinSock::{getsockname, WSAGetLastError, WSASetLastError, SOCKADDR, SOCKADDR_IN};
+use windows_sys::Win32::Networking::WinSock::{WSAGetLastError, WSASetLastError, SOCKADDR_IN};
 
 /// How far the port of our socket is from the game's.
 const SHIFT: u16 = 10_000;
@@ -229,13 +229,12 @@ pub unsafe fn sent(socket: usize, to: &SOCKADDR_IN) {
         return;
     }
     let error = WSAGetLastError();
-    let mut own: SOCKADDR_IN = std::mem::zeroed();
-    let mut len = std::mem::size_of::<SOCKADDR_IN>() as i32;
-    let found = getsockname(socket, &mut own as *mut SOCKADDR_IN as *mut SOCKADDR, &mut len) == 0;
+    // the real one, so that two hosts on one PC get sockets of their own
+    let found = bind::real_port(socket);
     WSASetLastError(error);
-    if found {
+    if let Some(own) = found {
         let peer = SocketAddrV4::new(ip, u16::from_be(to.sin_port));
-        lock(&PEERS).insert((u16::from_be(own.sin_port), peer), Instant::now());
+        lock(&PEERS).insert((own, peer), Instant::now());
     }
 }
 

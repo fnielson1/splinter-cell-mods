@@ -71,7 +71,7 @@ fn own_sockets() -> (Sockets, Sockets) {
 }
 
 /// Addresses of the adapters that are up, with their names.
-fn adapters() -> Vec<(String, Ipv4Addr)> {
+pub fn adapters() -> Vec<(String, Ipv4Addr)> {
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
     let mut found = Vec::new();
     let Some(buf) = query(|p, size| unsafe {

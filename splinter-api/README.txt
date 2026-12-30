@@ -25,6 +25,8 @@ Lighthouse cannot be finished.
 1.23.0 lets mods add missions to the co-op MISSION list, gives a menu's pop-up
 list a scrollbar when it is too long, and starts the second player where Sam
 fits on Hokkaido and Battery.
+1.24.0 lets mods choose where the game's UDP sockets are bound, which IP overlay
+1.2.0 uses for its port and adapter.
 
 Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
 tries to bring them back together instead of ending the session. Both copies take
