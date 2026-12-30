@@ -136,18 +136,46 @@ fn renamed(choices: &BTreeMap<String, String>, decided: &BTreeMap<String, bool>,
     Some(format!("{}{to}", &file[..at]))
 }
 
+/// The game calls both of the solo Seoul missions "SEOUL", which cannot be told
+/// apart in one list. The number to put after the name of the one `file` is of.
+fn number(section: &str, key: &str, file: &str) -> Option<(&'static str, char)> {
+    if !section.eq_ignore_ascii_case("GENERAL") || !key.eq_ignore_ascii_case("MapName") {
+        return None;
+    }
+    let map = file[file.rfind(['\\', '/']).map_or(0, |at| at + 1)..].to_ascii_lowercase();
+    [("08_seoulone", '1'), ("09_seoultwo", '2')].into_iter().find(|(seoul, _)| *seoul == map)
+}
+
+unsafe fn text(at: *const u16) -> String {
+    if at.is_null() {
+        return String::new();
+    }
+    let len = (0..).take_while(|&i| *at.add(i) != 0).count();
+    String::from_utf16_lossy(std::slice::from_raw_parts(at, len))
+}
+
+/// `name` with a number, kept for good as the game may hold on to it.
+fn numbered(name: String, number: char) -> *const u16 {
+    static NAMES: Mutex<BTreeMap<String, &'static [u16]>> = Mutex::new(BTreeMap::new());
+    let name = format!("{name} {number}");
+    lock(&NAMES).entry(name.clone()).or_insert_with(|| wide(&name).leak()).as_ptr()
+}
+
 unsafe extern "C" fn on_localize(section: *const u16, key: *const u16, file: *const u16, language: *const u16, optional: i32, place: i32) -> *const u16 {
     let game: LocalizeFn = std::mem::transmute(LOCALIZED.load(Relaxed));
+    let asked = text(file);
     let other = (active() && !file.is_null()).then(|| {
-        let len = (0..).take_while(|&i| *file.add(i) != 0).count();
-        let file = String::from_utf16_lossy(std::slice::from_raw_parts(file, len));
         let choices = lock(&CHOICES).clone();
-        renamed(&choices, &lock(&DECIDED), &file)
+        renamed(&choices, &lock(&DECIDED), &asked)
     });
-    match other.flatten() {
-        // the game copies what it needs from the name before it returns
-        Some(other) => game(section, key, wide(&other).as_ptr(), language, optional, place),
-        None => game(section, key, file, language, optional, place),
+    let other = other.flatten();
+    // the game copies what it needs from the name before it returns
+    let other_wide = other.as_deref().map(wide);
+    let found = game(section, key, other_wide.as_ref().map_or(file, |w| w.as_ptr()), language, optional, place);
+    // only the missions a mod put in the co-op list
+    match number(&text(section), &text(key), other.as_deref().unwrap_or(&asked)) {
+        Some((map, number)) if !found.is_null() && crate::mission_list::added(map) => numbered(text(found), number),
+        _ => found,
     }
 }
 
@@ -380,6 +408,14 @@ mod tests {
         let mut all = BTreeMap::new();
         assert!(choose(&mut all, "01_Panama", "01_Lighthouse"));
         all
+    }
+
+    #[test]
+    fn the_two_seoul_missions_get_numbers() {
+        assert_eq!(number("GENERAL", "MapName", r"Localization\08_SeoulOne"), Some(("08_seoulone", '1')));
+        assert_eq!(number("general", "mapname", "09_seoultwo"), Some(("09_seoultwo", '2')));
+        assert_eq!(number("GENERAL", "MapName", r"Localization\02_Seoulthree"), None);
+        assert_eq!(number("GENERAL", "Briefing", r"Localization\08_SeoulOne"), None);
     }
 
     #[test]
