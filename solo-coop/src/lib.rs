@@ -1,52 +1,26 @@
-//! Lets two players play Splinter Cell Chaos Theory's solo mission Lighthouse
-//! together: while its setting is on, co-op loads Lighthouse when the menu
-//! says Panama. SplinterAPI does the rest, and only when both players have it on.
+//! Lets two players play Splinter Cell Chaos Theory's solo missions together,
+//! by adding them to the co-op menu's MISSION list after the co-op ones.
+//! SplinterAPI does the rest. Both players need this mod.
 
-use splinter_api_sdk::{load, Files, SplinterApi};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use splinter_api_sdk::{load, Files};
 use std::sync::{Once, OnceLock};
 
-/// The co-op menu's mission, and the solo one played in its place.
-const MENU: &str = "01_Panama";
-const SOLO: &str = "01_Lighthouse";
+/// The solo missions' maps, in the order they are played.
+const MISSIONS: [&str; 11] = [
+    "01_Lighthouse",
+    "02_CargoShip",
+    "03_Bank",
+    "04_Penthouse",
+    "05_Displace01",
+    "06_Hokkaido",
+    "07_Battery",
+    "08_SeoulOne",
+    "09_SeoulTwo",
+    "10_BathHouse",
+    "11_KokuboSosho",
+];
 
 static FILES: OnceLock<Files> = OnceLock::new();
-static API: OnceLock<SplinterApi> = OnceLock::new();
-static ON: AtomicBool = AtomicBool::new(false);
-
-fn log(message: &str) {
-    if let Some(files) = FILES.get() {
-        files.log(message);
-    }
-}
-
-/// What to load instead of the menu's mission.
-fn instead(on: bool) -> Option<&'static str> {
-    on.then_some(SOLO)
-}
-
-/// Tells SplinterAPI, which is done when it is off as well: the partner is then
-/// told that this player has the mod and not the setting.
-fn choose(on: bool) {
-    let Some(&api) = API.get() else { return };
-    if !api.coop_map(MENU, instead(on)) {
-        log("SplinterAPI cannot change the co-op mission");
-    }
-}
-
-extern "system" fn value() -> u8 {
-    ON.load(Relaxed) as u8
-}
-
-extern "system" fn changed(on: u8) {
-    let on = on != 0;
-    ON.store(on, Relaxed);
-    if let Some(files) = FILES.get() {
-        files.ini_write("solo-coop", "Lighthouse", if on { "1" } else { "0" });
-    }
-    log(&format!("Lighthouse {}", if on { "on" } else { "off" }));
-    choose(on);
-}
 
 /// Called by the ASI loader after it has loaded this file.
 #[no_mangle]
@@ -55,29 +29,15 @@ pub extern "system" fn InitializeASI() {
     STARTED.call_once(|| {
         // also pins the DLL, because SplinterAPI calls into it
         let files = FILES.get_or_init(|| Files::of(InitializeASI as *const ()));
-        log(concat!("--- SoloCoop ", env!("CARGO_PKG_VERSION")));
-        let api = match unsafe { load(files, 14) } {
+        files.log(concat!("--- SoloCoop ", env!("CARGO_PKG_VERSION")));
+        let api = match unsafe { load(files, 16) } {
             Ok(api) => api,
-            Err(message) => return log(&message),
+            Err(message) => return files.log(&message),
         };
-        let _ = API.set(api);
-        let on = files.ini_int("solo-coop", "Lighthouse", 0) != 0;
-        ON.store(on, Relaxed);
-        choose(on);
-        if !api.add_checkbox("SOLO CO-OP LIGHTHOUSE", value, changed) {
-            log("no box in the settings: see SplinterAPI.log");
+        if files.ini_int("solo-coop", "Missions", 1) == 0 {
+            return files.log("off in SoloCoop.ini");
         }
-        log(&format!("loaded, Lighthouse {}", if on { "on" } else { "off" }));
+        let added = MISSIONS.iter().filter(|map| api.coop_mission(map, true)).count();
+        files.log(&format!("added {added} of {} missions to the co-op list", MISSIONS.len()));
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{instead, SOLO};
-
-    #[test]
-    fn nothing_is_swapped_while_off() {
-        assert_eq!(instead(false), None);
-        assert_eq!(instead(true), Some(SOLO));
-    }
 }

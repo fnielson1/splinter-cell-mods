@@ -489,6 +489,60 @@ pub fn tree() -> String {
     )
 }
 
+/// The name of the list in the menus' pop-up.
+const POPUP_LIST: u32 = page::crc32("LST_Options");
+
+/// The list of the pop-up that is up.
+pub struct PopupList {
+    widget: usize,
+    pub x: i32,
+    pub y: i32,
+    /// The first row shown, how many are, and how many there are.
+    pub first: i32,
+    pub shown: i32,
+    pub count: i32,
+}
+
+impl PopupList {
+    /// Shows the rows from `first`, moving the highlight along if it would be
+    /// out of sight, which the game would otherwise scroll back to.
+    pub fn scroll_to(&self, first: i32) {
+        let at = self.widget + SHOWN_ROWS + 2;
+        let Some(selected) = (unsafe { menu::probe(self.widget + SELECTED_ROW) }) else { return };
+        let row = (selected & 0xFFFF) as i32;
+        let kept = row.clamp(first, first + self.shown - 1);
+        unsafe {
+            (at as *mut u16).write_unaligned(first as u16);
+            if kept != row {
+                ((self.widget + SELECTED_ROW) as *mut u16).write_unaligned(kept as u16);
+            }
+        }
+    }
+}
+
+pub fn popup_list() -> Option<PopupList> {
+    let read = |at: usize| unsafe { menu::probe(at) };
+    let page = windows().into_iter().rev().find_map(|window| {
+        pages(window, &read).last().filter(|(name, _)| *name == "P_OptionPopup").map(|&(_, page)| page)
+    })?;
+    let (first, last) = (read(page + ENTRIES.0)?, read(page + ENTRIES.1)?);
+    let widget = (0..(last.wrapping_sub(first) / 4).min(300)).find_map(|i| {
+        let entry = read((first + i * 4) as usize)? as usize;
+        (read(entry + ENTRY_ID)? == POPUP_LIST).then_some(read(entry + ENTRY_WIDGET)? as usize)
+    })?;
+    let place = read(widget + PLACE)?;
+    let rows = read(widget + SHOWN_ROWS)?;
+    let (begin, end, size) = ROWS;
+    Some(PopupList {
+        widget,
+        x: (place & 0xFFFF) as i32,
+        y: (place >> 16) as i32,
+        first: (rows >> 16) as i32,
+        shown: (rows & 0xFFFF) as i32,
+        count: (read(widget + end)?.wrapping_sub(read(widget + begin)?) as usize / size).min(64) as i32,
+    })
+}
+
 /// Where the menu cursor is, for the window that opened a screen last.
 pub fn cursor() -> (u32, u32) {
     windows()

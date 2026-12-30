@@ -20,9 +20,11 @@ mod frame;
 mod hooks;
 mod input;
 mod level;
+mod list_bar;
 mod keyboard;
 mod maps;
 mod menu;
+mod mission_list;
 mod mouse;
 mod net;
 mod page;
@@ -134,6 +136,7 @@ static TABLE: Table = Table {
     mouse_moved: view::mouse_moved,
     marks: draw::marks,
     coop_map: coop_map::coop_map,
+    coop_mission: mission_list::coop_mission,
 };
 
 /// # Safety

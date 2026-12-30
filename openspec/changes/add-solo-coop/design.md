@@ -161,6 +161,11 @@ A move made in one copy alone ends the session, so it travels in the frame value
 both copies make it before running the same frame (`moves.rs`). Each copy says in its idle values that it can; if the
 partner's cannot, `teleport` returns false. A spot inside scenery leaves the player unable to walk.
 
+**A list of its own entries, not a swap.** The game's map table numbers every map, and the MISSION list is a row of
+those numbers, so `coop_mission` adds a solo map's number and the game loads it under its own name. The pop-up list
+has no scrollbar of its own, so SplinterAPI draws one. A partner without the mod sees the same mission but cannot
+load it with two players. `coop_map` stays in the interface for other mods.
+
 ## Risks / Trade-offs
 
 - [The second Sam cannot be created early enough, or the loader needs more than it] → the gate; stop cheaply.

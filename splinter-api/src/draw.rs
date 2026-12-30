@@ -3,7 +3,7 @@
 //! Drawing uses only Clear() with a list of rectangles, so it needs no textures,
 //! fonts or render states on the game's device.
 
-use crate::{hooks, lock, log, Callbacks};
+use crate::{hooks, list_bar, lock, log, Callbacks};
 use splinter_api_sdk::{is_versus, wide, DeviceFn, FrameFn};
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -391,7 +391,8 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
             }
         }
     }
-    if frame.boxes.iter().all(|b| b.text.is_empty()) && lock(&MARKS).is_empty() {
+    let bar = list_bar::frame(screen_w as i32, screen_h as i32);
+    if bar.is_none() && frame.boxes.iter().all(|b| b.text.is_empty()) && lock(&MARKS).is_empty() {
         return;
     }
 
@@ -409,6 +410,12 @@ unsafe fn draw(api: &D3d, device: *mut c_void) {
     for b in frame.boxes.iter().filter(|b| !b.text.is_empty()) {
         clear(device, 1, &b.background, TARGET, 0xFF10_1418, 1.0, 0);
         clear(device, b.text.len() as u32, b.text.as_ptr(), TARGET, 0xFF80_FF80, 1.0, 0);
+    }
+    if let Some((track, thumb)) = bar {
+        // in the greens of the pop-up's frame
+        for ([x1, y1, x2, y2], colour) in [(track, 0xFF2C_3C2C), (thumb, 0xFFB4_E0A0)] {
+            clear(device, 1, &Rect { x1, y1, x2, y2 }, TARGET, colour, 1.0, 0);
+        }
     }
     let marks = lock(&MARKS);
     if !marks.is_empty() {

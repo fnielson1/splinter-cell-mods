@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 15;
+pub const MINOR: u32 = 16;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -481,6 +481,10 @@ pub struct Table {
     /// Has a co-op mission load the map `to` where the menu chose `from`, when
     /// both players' mods say the same. An empty `to` takes it back.
     pub coop_map: unsafe extern "system" fn(from: *const u16, from_len: usize, to: *const u16, to_len: usize) -> bool,
+    // added in 1.16
+    /// Adds the mission on this map to the co-op menu's MISSION list, after the
+    /// game's own, or with `on` false takes it out.
+    pub coop_mission: unsafe extern "system" fn(map: *const u16, len: usize, on: bool) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

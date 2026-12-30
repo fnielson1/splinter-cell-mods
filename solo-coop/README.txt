@@ -1,15 +1,15 @@
 Solo co-op for Splinter Cell Chaos Theory
 =========================================
-Two players play the solo mission Lighthouse together.
+Two players play the solo missions together. All eleven are listed after the
+co-op missions when you create a co-op game.
 
-Not finished: the mission has not been played through by two people. In testing,
-with the joining player moved from place to place, it was finished: that player
-used the computer and a door, questioned a guard, switched the lamp off and
-called the extraction, and both players got Mission Complete.
+Not finished: no mission has been played through by two people. In testing all
+eleven loaded with two players. Lighthouse alone has had its objectives and its
+ending tried, with the joining player moved from place to place. Expect other
+missions to have objectives, doors or endings that do not work with two.
 
-Needs SplinterAPI 1.21.1 or newer, which is a separate download and also has the
-ASI loader. Install it first. Both players need both. With an older SplinterAPI
-the mission cannot be finished.
+Needs SplinterAPI 1.23.0 or newer, which is a separate download and also has the
+ASI loader. Install it first. Both players need both.
 
 Install: close the game, then extract this zip into the game folder (in Steam,
 right-click the game, then Manage > Browse local files). Updating is the same,
@@ -17,16 +17,18 @@ and puts this version's settings file in place of yours.
 
 Playing
 -------
-1. Both players turn on SOLO CO-OP LIGHTHOUSE under Settings > Controls.
-2. Start a co-op game as usual and choose PANAMA. Lighthouse loads instead.
+1. Create a co-op game as usual.
+2. Under MISSION, scroll down past the co-op missions, with the arrow keys or
+   by dragging the scrollbar beside the list, and choose a solo one. The other
+   player sees its name in the lobby.
 
-With it on for only one of you, you both get Panama and a message says so.
+The other player needs this mod as well. Without it their game shows the same
+mission but cannot load it with two players, and is likely to crash.
 
 Quick Save and Quick Load, in the pause menu once both players are ready, work
 while the game stays open. After you close it, the save is no longer offered.
 
-Nothing in the game's files is changed.
+To take the missions off the list, set Missions=0 in
+System\scripts\SoloCoop.ini.
 
-The two games agree over UDP ports 10000 above the game's own (below, for a game
-port from 32768 up). Over a VPN nothing needs doing. Straight over the internet,
-let those through as well as the game's.
+Nothing in the game's files is changed.

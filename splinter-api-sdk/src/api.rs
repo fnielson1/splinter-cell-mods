@@ -191,6 +191,17 @@ impl SplinterApi {
         self.has(14) && unsafe { ((*self.0).coop_map)(from.as_ptr(), from.len(), to.as_ptr(), to.len()) }
     }
 
+    /// Offers the mission on `map`, such as `01_Lighthouse`, in the co-op menu's
+    /// MISSION list, after the game's own and in the order added. With `on`
+    /// false it is taken out. Both players need it: the partner's game shows
+    /// what the host picked, but only takes two players on a map its own mods
+    /// added. False in Versus, for a name with a folder or extension, on a game
+    /// version it does not know, or before 1.16.
+    pub fn coop_mission(self, map: &str, on: bool) -> bool {
+        let wide = map.encode_utf16().collect::<Vec<u16>>();
+        self.has(16) && unsafe { ((*self.0).coop_mission)(wide.as_ptr(), wide.len(), on) }
+    }
+
     pub fn on_map(self, callback: MapFn) -> bool {
         unsafe { ((*self.0).on_map)(callback) }
     }
