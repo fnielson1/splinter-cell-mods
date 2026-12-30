@@ -50,8 +50,18 @@ const LISTENER: Site = Site {
 
 /// `Actor.Spawn`'s number.
 const SPAWN: usize = 278;
-/// How far from the only start the second one is tried.
+/// How far from the only start the second one is tried, in this order.
 const STEPS: [[f32; 2]; 4] = [[0.0, 80.0], [80.0, 0.0], [0.0, -80.0], [-80.0, 0.0]];
+/// The maps where the first of those takes the start but not a Sam, who is
+/// bigger. The game then crashes, so another is tried first.
+const ASIDE: [&str; 2] = ["06_hokkaido", "07_battery"];
+
+static FIRST: AtomicUsize = AtomicUsize::new(0);
+
+/// Which step is tried first on a map, named in lower case.
+fn first_step(map: &str) -> usize {
+    ASIDE.contains(&map) as usize
+}
 
 static ALLOWED: AtomicBool = AtomicBool::new(false);
 static BACK: AtomicUsize = AtomicUsize::new(0);
@@ -95,8 +105,11 @@ fn branch(opcode: u8, at: usize, to: usize, len: usize) -> Vec<u8> {
     code
 }
 
-/// Has the next maps loaded take two players, or puts the game's code back.
-pub unsafe fn allow(on: bool) -> Result<(), String> {
+/// Has the next maps loaded take two players, `map` being the one made for one
+/// that is about to load, or with none puts the game's code back.
+pub unsafe fn allow(map: Option<&str>) -> Result<(), String> {
+    let on = map.is_some();
+    FIRST.store(map.map_or(0, first_step), Relaxed);
     if !on && FOUND.get().is_none() {
         return Ok(());
     }
@@ -151,8 +164,9 @@ unsafe fn second_start(engine: *const u8) -> Result<(), String> {
     let place = start.add(layout.location).cast::<[f32; 3]>().read_unaligned();
     let turn = start.add(layout.rotation).cast::<[i32; 3]>().read_unaligned();
     let class = pointer(start, CLASS);
-    let made = STEPS
-        .iter()
+    let first = FIRST.load(Relaxed);
+    let made = std::iter::once(&STEPS[first])
+        .chain(&STEPS)
         .find_map(|step| spawn(actors[0], class, [place[0] + step[0], place[1] + step[1], place[2]], turn))
         .ok_or("there is no room for a second player")?;
     let at = world.variable(made, "spotID").ok_or("a player start has no number")?;
@@ -285,6 +299,13 @@ mod tests {
                 assert_eq!(pattern[site.at + i], Some(byte), "{}", site.pattern);
             }
         }
+    }
+
+    #[test]
+    fn some_maps_start_the_second_player_elsewhere() {
+        assert_eq!(STEPS[first_step("01_lighthouse")], [0.0, 80.0]);
+        assert_eq!(STEPS[first_step("07_battery")], [80.0, 0.0]);
+        assert_eq!(STEPS[first_step("06_hokkaido")], [80.0, 0.0]);
     }
 
     #[test]

@@ -22,6 +22,9 @@ which Cheats uses for invisibility. From 1.21.0 there can
 be several such settings, which Cheats 1.4.0 needs for invulnerability in co-op.
 1.21.1 gives the scripts of a swapped co-op map its own name, without which
 Lighthouse cannot be finished.
+1.23.0 lets mods add missions to the co-op MISSION list, gives a menu's pop-up
+list a scrollbar when it is too long, and starts the second player where Sam
+fits on Hokkaido and Battery.
 
 Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
 tries to bring them back together instead of ending the session. Both copies take

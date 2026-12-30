@@ -6,6 +6,14 @@ Lets two players play a mission made for one, together and to the end.
 
 ## ADDED Requirements
 
+### Requirement: Solo missions are in the co-op list
+The mod SHALL list the solo missions in the co-op menu's MISSION list after the co-op ones, and the list SHALL be
+scrollable to all of them.
+
+#### Scenario: Choosing one
+- **WHEN** a host with the mod scrolls down the MISSION list and picks a solo mission
+- **THEN** the lobby shows the partner its name, and both load that mission with a Sam each
+
 ### Requirement: Both players are in the mission
 A solo mission started in co-op SHALL give each player their own Sam, placed where they can move, which they control
 and see the other one control.

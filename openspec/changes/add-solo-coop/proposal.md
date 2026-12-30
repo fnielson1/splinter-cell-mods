@@ -10,13 +10,15 @@ the co-op ones have nothing new to play together.
 - A new mod, Solo co-op: two players play the solo mission Lighthouse together, from start to finish.
 - SplinterAPI gains what that needs, usable by any mod: loading a different map for a co-op mission once both copies
   agree on it, and whatever a solo map lacks for a second player.
-- The players choose it with a setting of the mod. Panama's entry in the co-op menu then starts Lighthouse.
+- The mod adds the solo missions to the co-op menu's MISSION list, after the co-op ones. This replaces the first
+  version, where a setting made Panama's entry start Lighthouse.
 - Both players need the same SplinterAPI and the mod. Nothing from the game is copied or shipped: each copy reads its
   own map files, and none is changed on disk.
 - **Go or no-go first.** Today both copies crash while loading a solo map. The first tasks find out whether a second
   Sam can be provided. If not, the change stops there and is revised or dropped.
-- Not in this change: the other ten solo missions, an entry of its own in the mission menu, co-op-only moves placed in
-  the solo map (boosts and the like), new dialogue for the second player, and Versus.
+- All eleven are listed. Only Lighthouse is meant to be finishable; the others are only known to load.
+- Not in this change: correcting the other ten missions, co-op-only moves placed in the solo maps (boosts and the
+  like), new dialogue for the second player, and Versus.
 
 ## Capabilities
 

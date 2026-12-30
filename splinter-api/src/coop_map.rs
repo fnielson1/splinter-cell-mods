@@ -14,7 +14,7 @@
 //! one. Its text is also looked up under the name, so those lookups are given the
 //! other one too. Nothing on disk changes.
 
-use crate::{draw, frame, hooks, lock, log, net, world, world::natives};
+use crate::{draw, frame, hooks, lock, log, mission_list, net, world, world::natives};
 use splinter_api_sdk::{is_versus, signature, wide};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -71,7 +71,7 @@ pub fn active() -> bool {
 }
 
 /// A map name as a mod may give it: no folder and no extension.
-fn name(text: &str) -> Option<String> {
+pub(crate) fn name(text: &str) -> Option<String> {
     let plain = !text.is_empty() && text.len() <= 64 && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     plain.then(|| text.to_ascii_lowercase())
 }
@@ -104,7 +104,7 @@ pub unsafe extern "system" fn coop_map(from: *const u16, from_len: usize, to: *c
     true
 }
 
-fn start() {
+pub(crate) fn start() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
         WANTED.store(true, Relaxed);
@@ -314,7 +314,8 @@ fn decide(from: &str) -> bool {
         .is_some_and(|(at, theirs, heard)| at.elapsed() < FRESH && agreed(&mine, theirs, heard));
     lock(&DECIDED).insert(from.to_string(), both);
     ACTIVE.store(both, Relaxed);
-    if let Err(message) = unsafe { world::second::allow(both) } {
+    let map = lock(&CHOICES).get(from).cloned();
+    if let Err(message) = unsafe { world::second::allow(map.as_deref().filter(|_| both)) } {
         log(&format!("co-op map: {message}"));
     }
     if both {
@@ -328,12 +329,25 @@ fn decide(from: &str) -> bool {
     both
 }
 
+/// Has `map`, a mission added to the co-op list, take two players when there is
+/// a partner to play it with. Alone it is the single player mission.
+fn two_players(map: &str) {
+    if active() || !lock(&PEERS).values().any(|seen| seen.elapsed() < FRESH) {
+        return;
+    }
+    ACTIVE.store(true, Relaxed);
+    log(&format!("co-op map: two players on {map}"));
+    if let Err(message) = unsafe { world::second::allow(Some(map)) } {
+        log(&format!("co-op map: {message}"));
+    }
+}
+
 fn menu_loaded() {
     lock(&DECIDED).clear();
     // the partner of the mission that ended does not make the next one co-op
     lock(&PEERS).clear();
     if ACTIVE.swap(false, Relaxed) {
-        if let Err(message) = unsafe { world::second::allow(false) } {
+        if let Err(message) = unsafe { world::second::allow(None) } {
             log(&format!("co-op map: {message}"));
         }
     }
@@ -348,6 +362,10 @@ pub fn redirect(path: &[u16]) -> Option<Vec<u16>> {
     let (start, file) = file_of(path);
     if file == MENU {
         menu_loaded();
+        return None;
+    }
+    if let Some(map) = FILES.iter().find_map(|end| file.strip_suffix(end)).filter(|map| mission_list::added(map)) {
+        two_players(map);
         return None;
     }
     let choices = lock(&CHOICES).clone();
