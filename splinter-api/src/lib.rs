@@ -8,7 +8,7 @@
 //!
 //! Its own features that hook anything are the co-op fix (`coop`), co-op
 //! resyncing (`resync`), whistling in co-op (`whistle`) and remote control, each
-//! unless turned off.
+//! unless turned off, and the guard against a grab that crashes the game (`grab`).
 
 mod automation;
 mod bind;
@@ -18,6 +18,7 @@ mod moves;
 mod exports;
 mod draw;
 mod frame;
+mod grab;
 mod hooks;
 mod input;
 mod level;
@@ -181,6 +182,7 @@ pub extern "system" fn InitializeASI() {
         if files.ini_int("coop", "whistle", 1) != 0 {
             whistle::install();
         }
+        grab::install();
         // screens opened before this are not seen, and mods may want them
         screen::hook();
         // for mods and remote control to tell whether a mission is running
