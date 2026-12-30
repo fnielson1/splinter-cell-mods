@@ -11,6 +11,7 @@
 //! unless turned off.
 
 mod automation;
+mod bind;
 mod coop;
 mod coop_map;
 mod moves;
@@ -137,6 +138,8 @@ static TABLE: Table = Table {
     marks: draw::marks,
     coop_map: coop_map::coop_map,
     coop_mission: mission_list::coop_mission,
+    on_bind: bind::on_bind,
+    on_address: bind::on_address,
 };
 
 /// # Safety

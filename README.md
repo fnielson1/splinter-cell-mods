@@ -21,7 +21,7 @@ its own version:
 
 | Download | Release tags | Contains |
 |---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.16 |
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.17 |
 | [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
 | [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
 | [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |

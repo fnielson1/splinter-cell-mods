@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 16;
+pub const MINOR: u32 = 17;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -85,6 +85,12 @@ pub type SendFn =
     unsafe extern "system" fn(via: u32, to: *const Endpoint, redirectable: u8, decision: *mut SendDecision);
 /// May change the sender the game is told about.
 pub type ReceiveFn = unsafe extern "system" fn(via: u32, from: *mut Endpoint);
+/// May change the address and port a UDP socket of the game's is bound to. The
+/// game is still told what it asked for.
+pub type BindFn = unsafe extern "system" fn(local: *mut Endpoint);
+/// Whether the game is to know of this PC's IPv4 address at `ip`, four bytes.
+/// Not 0 to keep it.
+pub type AddressFn = unsafe extern "system" fn(ip: *const u8) -> u8;
 /// `to` is null when the call has no IPv4 destination.
 pub type ConnectFn = unsafe extern "system" fn(via: u32, to: *const Endpoint);
 /// Whether the security cameras, turrets and laser beams are to ignore this actor,
@@ -485,6 +491,11 @@ pub struct Table {
     /// Adds the mission on this map to the co-op menu's MISSION list, after the
     /// game's own, or with `on` false takes it out.
     pub coop_mission: unsafe extern "system" fn(map: *const u16, len: usize, on: bool) -> bool,
+    // added in 1.17
+    /// Has `callback` see every address the game binds a UDP socket to.
+    pub on_bind: unsafe extern "system" fn(callback: BindFn) -> bool,
+    /// Has `callback` say which of this PC's addresses the game is told about.
+    pub on_address: unsafe extern "system" fn(callback: AddressFn) -> bool,
 }
 
 /// The one function SplinterAPI exports. Returns null for a version it cannot

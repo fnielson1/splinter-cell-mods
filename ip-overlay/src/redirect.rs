@@ -55,11 +55,118 @@ pub fn load_join_ip() {
     JOIN_IP.store(settings::get().join_ip.map_or(0, u32::from), Relaxed);
 }
 
+/// The first of the ports co-op uses, as chosen. 0 = the game's own.
+static PORT: AtomicU32 = AtomicU32::new(0);
+/// The address of this PC to use. 0 = all of them.
+static ADAPTER: AtomicU32 = AtomicU32::new(0);
+
+/// The ports that can be chosen. SplinterAPI adds 10000 to them for itself.
+pub const PORTS: std::ops::RangeInclusive<u16> = 1024..=22_668;
+
+pub fn port() -> Option<u16> {
+    Some(PORT.load(Relaxed) as u16).filter(|&p| p != 0)
+}
+
+pub fn adapter() -> Option<Ipv4Addr> {
+    Some(ADAPTER.load(Relaxed)).filter(|&ip| ip != 0).map(Ipv4Addr::from)
+}
+
+/// An older SplinterAPI cannot bind elsewhere, so sends must not move either.
+pub fn set_unavailable() {
+    PORT.store(0, Relaxed);
+    ADAPTER.store(0, Relaxed);
+}
+
+/// Takes the saved port and adapter at startup.
+pub fn load_local() {
+    let port = Some(settings::get().port).filter(|p| PORTS.contains(p));
+    PORT.store(port.map_or(0, u32::from), Relaxed);
+    ADAPTER.store(settings::get().adapter.map_or(0, u32::from), Relaxed);
+}
+
+pub fn set_port(port: Option<u16>) {
+    let port = port.filter(|&p| p != HOST_PORTS.start);
+    PORT.store(port.map_or(0, u32::from), Relaxed);
+    settings::save("Port", port.map(|p| p.to_string()));
+}
+
+pub fn set_adapter(ip: Option<Ipv4Addr>) {
+    ADAPTER.store(ip.map_or(0, u32::from), Relaxed);
+    settings::save("Adapter", ip.map(|ip| ip.to_string()));
+}
+
+/// One of the game's co-op ports as it is on the network.
+fn moved(game: u16, port: Option<u16>) -> u16 {
+    match port {
+        Some(first) if HOST_PORTS.contains(&game) => first + (game - HOST_PORTS.start),
+        _ => game,
+    }
+}
+
+/// The other way. Ports outside the chosen ones are left alone.
+fn unmoved(wire: u16, port: Option<u16>) -> u16 {
+    match port {
+        Some(first) if wire >= first && wire - first < HOST_PORTS.len() as u16 => HOST_PORTS.start + (wire - first),
+        _ => wire,
+    }
+}
+
+/// Moves where a packet and its copy go to the chosen port.
+fn to_port(to: Endpoint, mut decision: SendDecision, port: Option<u16>) -> SendDecision {
+    if decision.flags & COPY != 0 {
+        decision.copy.port = moved(decision.copy.port, port);
+    }
+    let mut target = if decision.flags & REPLACE != 0 { decision.replace } else { to };
+    let wire = moved(target.port, port);
+    if wire != target.port {
+        target.port = wire;
+        decision.replace = target;
+        decision.flags |= REPLACE;
+    }
+    decision
+}
+
+/// Where a socket the game asks for at `local` is bound. `ours` says whether the
+/// chosen adapter's address is one of this PC's now: binding another would fail.
+fn local_address(local: Endpoint, adapter: Option<Ipv4Addr>, port: Option<u16>, ours: bool) -> Endpoint {
+    let mut bound = local;
+    if let Some(ip) = adapter.filter(|_| ours && ip_of(local).is_unspecified()) {
+        bound.ip = ip.octets();
+    }
+    bound.port = moved(local.port, port);
+    bound
+}
+
+/// The game is told only of the chosen adapter, so that others are asked to
+/// join on it.
+pub unsafe extern "system" fn on_address(ip: *const u8) -> u8 {
+    let ip = Ipv4Addr::from(*(ip as *const [u8; 4]));
+    let chosen = adapter().filter(|_| !crate::versus());
+    let present = |a: Ipv4Addr| crate::info::adapters().iter().any(|(_, have)| *have == a);
+    chosen.map_or(true, |a| ip == a || ip.is_loopback() || !present(a)) as u8
+}
+
+pub unsafe extern "system" fn on_bind(local: *mut Endpoint) {
+    if crate::versus() {
+        return;
+    }
+    let chosen = adapter();
+    let ours = chosen.is_some_and(|ip| crate::info::adapters().iter().any(|(_, a)| *a == ip));
+    if let (Some(ip), false) = (chosen, ours) {
+        log(&format!("{ip} is not an address of this PC now: using all adapters"));
+    }
+    let local = &mut *local;
+    *local = local_address(*local, chosen, port(), ours);
+}
+
 pub fn set_join_ip(ip: Option<Ipv4Addr>) {
+    if ip == join_ip() {
+        return;
+    }
     JOIN_IP.store(ip.map_or(0, u32::from), Relaxed);
     ANSWERED.store(false, Relaxed);
     ADVERTISED.store(0, Relaxed);
-    settings::save_join_ip(ip);
+    settings::save("JoinIP", ip.map(|ip| ip.to_string()));
 }
 
 /// Set once a host has replied from the typed address. Until then nothing is
@@ -123,11 +230,14 @@ pub unsafe extern "system" fn on_send(via: u32, to: *const Endpoint, redirectabl
     let join = join_ip();
     let wanted = decide(address, join, ANSWERED.load(Relaxed));
     log_redirection(address, join, &wanted);
+    if wanted.flags & REPLACE != 0 {
+        ADVERTISED.store(u32::from(ip_of(address)), Relaxed);
+    }
+    let wanted = if crate::versus() { wanted } else { to_port(address, wanted, port()) };
     if wanted.flags & COPY != 0 {
         note_peer(Some(wanted.copy), via);
     }
     if wanted.flags & REPLACE != 0 {
-        ADVERTISED.store(u32::from(ip_of(address)), Relaxed);
         note_peer(Some(wanted.replace), via);
     } else {
         note_peer(Some(address), via);
@@ -163,6 +273,9 @@ pub unsafe extern "system" fn on_receive(via: u32, from: *mut Endpoint) {
     let from = &mut *from;
     let ip = ip_of(*from);
     note_sender(ip, from.port);
+    if !crate::versus() {
+        from.port = unmoved(from.port, port());
+    }
     if !from_host(*from, join_ip()) {
         return;
     }
@@ -224,6 +337,35 @@ mod tests {
         for to in [at([192, 168, 1, 5], 7776), at(HOST.octets(), 9100), at([127, 0, 0, 1], 9100)] {
             assert_eq!(decide(to, Some(HOST), true).flags, 0, "{to:?}");
         }
+    }
+
+    #[test]
+    fn the_game_s_ports_move_to_the_chosen_ones_and_back() {
+        assert_eq!(moved(9103, Some(9300)), 9303);
+        assert_eq!(unmoved(9303, Some(9300)), 9103);
+        assert_eq!(moved(50000, Some(9300)), 50000);
+        assert_eq!(unmoved(9400, Some(9300)), 9400);
+        assert_eq!(moved(9103, None), 9103);
+    }
+
+    #[test]
+    fn a_broadcast_and_its_copy_go_to_the_chosen_port() {
+        let to = at([255, 255, 255, 255], 9100);
+        let decision = to_port(to, decide(to, Some(HOST), false), Some(9300));
+        assert_eq!(decision.flags, COPY | REPLACE);
+        assert_eq!(decision.replace, at([255, 255, 255, 255], 9300));
+        assert_eq!(decision.copy, at(HOST.octets(), 9300));
+        let other = at([10, 0, 0, 1], 7776);
+        assert_eq!(to_port(other, SendDecision::default(), Some(9300)).flags, 0);
+    }
+
+    #[test]
+    fn sockets_are_bound_to_the_chosen_adapter_and_port() {
+        let any = at([0; 4], 9103);
+        assert_eq!(local_address(any, Some(HOST), Some(9300), true), at(HOST.octets(), 9303));
+        assert_eq!(local_address(any, Some(HOST), None, false), any);
+        let loopback = at([127, 0, 0, 1], 0);
+        assert_eq!(local_address(loopback, Some(HOST), Some(9300), true), loopback);
     }
 
     #[test]

@@ -18,6 +18,10 @@ pub struct Settings {
     pub hide_in_mission: bool,
     /// Where to send the game's search for hosts, in addition to the broadcast.
     pub join_ip: Option<std::net::Ipv4Addr>,
+    /// The port co-op games use in place of the game's own. 0 = the game's.
+    pub port: u16,
+    /// The address of this PC the game is to use. None = all of them.
+    pub adapter: Option<std::net::Ipv4Addr>,
     files: Option<Files>,
 }
 
@@ -32,15 +36,17 @@ pub fn load(files: Files) {
         _ => Show::Auto,
     };
     let join_ip = files.ini_string("overlay", "JoinIP", "").trim().parse().ok();
+    let port = files.ini_string("overlay", "Port", "").trim().parse().unwrap_or(0);
+    let adapter = files.ini_string("overlay", "Adapter", "").trim().parse().ok();
     let (public_ip, hotkey) = (number("PublicIP", 0) != 0, number("Hotkey", F10));
     let hide_in_mission = number("HideInMission", 1) != 0;
-    let _ = SETTINGS.set(Settings { show, public_ip, hotkey, hide_in_mission, join_ip, files: Some(files) });
+    let _ = SETTINGS.set(Settings { show, public_ip, hotkey, hide_in_mission, join_ip, port, adapter, files: Some(files) });
 }
 
-/// Remembers the typed address for the next start.
-pub fn save_join_ip(ip: Option<std::net::Ipv4Addr>) {
+/// Remembers what was chosen in game for the next start. Empty = none.
+pub fn save(key: &str, value: Option<String>) {
     if let Some(files) = &get().files {
-        files.ini_write("overlay", "JoinIP", &ip.map_or_else(String::new, |ip| ip.to_string()));
+        files.ini_write("overlay", key, &value.unwrap_or_default());
     }
 }
 
@@ -51,6 +57,8 @@ pub fn get() -> &'static Settings {
         hotkey: F10,
         hide_in_mission: true,
         join_ip: None,
+        port: 0,
+        adapter: None,
         files: None,
     };
     SETTINGS.get().unwrap_or(&DEFAULTS)
