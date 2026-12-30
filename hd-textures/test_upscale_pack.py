@@ -40,7 +40,12 @@ class Pack(unittest.TestCase):
         for name, image in textures.items():
             # as captured: compressed, unless it came with no kind
             kind = image.info.get("kind", "DXT1")
-            image.save(folder / f"{name}.dds", **({"pixel_format": kind} if kind else {}))
+            path = folder / f"{name}.dds"
+            image.save(path, **({"pixel_format": kind} if kind else {}))
+            # where capture records how many sizes the game has
+            data = bytearray(path.read_bytes())
+            struct.pack_into("<I", data, 32, image.info.get("levels", 0))
+            path.write_bytes(data)
         target = Path(work.name, "packs", "a.zip")
         done = tool.build(folder, target, set(skip), 2048, limit, enlarge=enlarge)
         return done, zipfile.ZipFile(target)
@@ -56,6 +61,15 @@ class Pack(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<I", data, 28)[0], 9)
         # DXT1: half a byte a pixel, and no level under one 4x4 block
         self.assertEqual(len(data), 128 + sum(max(1, s // 4) ** 2 * 8 for s in (256, 128, 64, 32, 16, 8, 4, 2, 1)))
+
+    def test_no_version_is_smaller_than_the_games_own(self):
+        for levels, expected in ((1, [256, 128, 64]), (2, [256, 128, 64, 32]), (7, [256, 128, 64, 32, 16, 8, 4, 2, 1])):
+            texture = noise()
+            texture.info["levels"] = levels
+            _, pack = self.build({"0x00000001": texture})
+            data = pack.read("0x00000001.dds")
+            self.assertEqual(struct.unpack_from("<I", data, 28)[0], len(expected), levels)
+            self.assertEqual(len(data), 128 + sum(max(1, s // 4) ** 2 * 8 for s in expected), levels)
 
     def test_see_through_parts_stay_see_through(self):
         fence = noise()

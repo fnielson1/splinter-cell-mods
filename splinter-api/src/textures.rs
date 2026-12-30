@@ -21,6 +21,7 @@ const PER_FRAME: Duration = Duration::from_millis(8);
 const CREATE_TEXTURE: usize = 23;
 const ADD_REF: usize = 1;
 const RELEASE: usize = 2;
+const LEVEL_COUNT: usize = 13;
 const LOCK_RECT: usize = 19;
 const UNLOCK_RECT: usize = 20;
 
@@ -177,6 +178,7 @@ unsafe fn give(waiting: &Waiting) -> bool {
             width: waiting.width,
             height: waiting.height,
             format: waiting.format,
+            levels: std::mem::transmute::<usize, Count>(method(texture, LEVEL_COUNT))(texture),
             pitch: locked.pitch as u32,
             rows: rows(waiting.format, waiting.height),
             data: locked.bits,

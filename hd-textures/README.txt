@@ -50,7 +50,9 @@ System\scripts\HDTextures.ini and start the game on a mission:
 A few seconds after the level has loaded, its textures are in
 System\scripts\HDTextures\captured\<map>, named by the IDs texture packs use.
 HDTextures.log says how many. No pack is loaded while capture is on; set it back
-to 0 afterwards. Needs SplinterAPI 1.17.0.
+to 0 afterwards. Needs SplinterAPI 1.17.0. With SplinterAPI 1.22.0 each file
+also records how many sizes the game has that texture in, which the pack builder
+goes by. Capturing a map again adds this to the files of an earlier capture.
 
 Making a pack from them
 -----------------------
@@ -69,6 +71,11 @@ holds lighting tables, fonts, effects and the interface. Maps of surface shape,
 plain colours and tiny images are left out too. Look through the before-after pictures and put the names of any that look
 wrong in a file, one a line, then run again with --skip <that file>. --limit
 sets the most memory the pack's textures may take, 400 MB by default.
+
+A texture gets smaller copies for distance down to the smallest the game has of
+it, and no further: the game would draw a tiny copy where it has none that small
+itself, and signs turn to mush. From a capture without that record the copies go
+down to one pixel.
 
 A pack made this way is made of the game's art: keep it to yourself.
 

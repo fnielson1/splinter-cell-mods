@@ -171,6 +171,12 @@ impl SplinterApi {
         self.has(12) && unsafe { ((*self.0).on_texture)(callback) }
     }
 
+    /// Whether `on_texture` says how many sizes a texture has, which
+    /// `TextureInfo::levels` holds from 1.15. Read it only then.
+    pub fn texture_levels(self) -> bool {
+        self.has(15)
+    }
+
     /// Has a co-op mission load the map `to` where the menu chose `from`, such as
     /// "01_Lighthouse" for "01_Panama", when both players' mods name the same.
     /// Otherwise both load the menu's map and are told. A map made for one

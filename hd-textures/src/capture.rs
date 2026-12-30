@@ -4,6 +4,7 @@
 
 use crate::{log, FILES};
 use splinter_api_sdk::TextureInfo;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 
 struct State {
@@ -63,9 +64,13 @@ fn format(d3d: u32) -> Option<Format> {
     })
 }
 
+/// Where a captured `.dds` keeps how many sizes the game has the texture in: the
+/// first word the format sets aside, 0 when it was not known.
+const LEVELS: usize = 32;
+
 /// The ID and the `.dds` file of a texture's first level, `data` being its rows
 /// `pitch` bytes apart. None for a format that cannot be written.
-fn dds(width: u32, height: u32, d3d: u32, pitch: usize, data: &[u8]) -> Option<(u32, Vec<u8>)> {
+fn dds(width: u32, height: u32, d3d: u32, levels: u32, pitch: usize, data: &[u8]) -> Option<(u32, Vec<u8>)> {
     let format = format(d3d)?;
     let (row, rows) = if format.block == 0 {
         (width * format.bits / 8, height)
@@ -84,6 +89,7 @@ fn dds(width: u32, height: u32, d3d: u32, pitch: usize, data: &[u8]) -> Option<(
     header[2] = height;
     header[3] = width;
     header[4] = if format.block == 0 { row as u32 } else { (row * rows) as u32 };
+    header[LEVELS / 4 - 1] = levels;
     header[18] = 32;
     header[19] = format.flags;
     header[20] = format.fourcc;
@@ -97,6 +103,13 @@ fn dds(width: u32, height: u32, d3d: u32, pitch: usize, data: &[u8]) -> Option<(
     }
     Some((id(hashed), file))
 }
+
+fn recorded(file: &[u8]) -> u32 {
+    file.get(LEVELS..LEVELS + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Whether SplinterAPI says how many sizes a texture has.
+pub static KNOWS_LEVELS: AtomicBool = AtomicBool::new(false);
 
 pub unsafe extern "system" fn map_opened(name: *const u16, len: usize, mission: u8) {
     let name = String::from_utf16_lossy(std::slice::from_raw_parts(name, len));
@@ -121,13 +134,16 @@ pub unsafe extern "system" fn texture(info: *const TextureInfo) {
         return;
     }
     let data = std::slice::from_raw_parts(info.data, info.pitch as usize * info.rows as usize);
-    let Some((id, file)) = dds(info.width, info.height, info.format, info.pitch as usize, data) else {
+    let levels = if KNOWS_LEVELS.load(Relaxed) { info.levels } else { 0 };
+    let Some((id, file)) = dds(info.width, info.height, info.format, levels, info.pitch as usize, data) else {
         state.unknown += 1;
         return;
     };
     let folder = files.folder().join("HDTextures").join("captured").join(&state.map);
     let path = folder.join(format!("0x{id:08X}.dds"));
-    if path.exists() {
+    // written again to record a count that an earlier capture did not have, or
+    // had lower: the same picture can be loaded twice
+    if std::fs::read(&path).is_ok_and(|old| recorded(&old) >= levels) {
         state.present += 1;
     } else if std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, file)).is_ok() {
         state.saved += 1;
@@ -149,7 +165,7 @@ mod tests {
     fn writes_rows_without_their_padding() {
         // 2x2 A8R8G8B8 with 4 bytes of padding after each row
         let data: Vec<u8> = (0..24).collect();
-        let (got, file) = dds(2, 2, 21, 12, &data).unwrap();
+        let (got, file) = dds(2, 2, 21, 1, 12, &data).unwrap();
         assert_eq!(got, id(&data[..16]), "gMod hashes on through the padding");
         assert_eq!(&file[..4], b"DDS ");
         assert_eq!(file.len(), 128 + 16);
@@ -159,9 +175,10 @@ mod tests {
     #[test]
     fn a_compressed_texture_is_its_blocks() {
         let dxt1 = u32::from_le_bytes(*b"DXT1");
-        let (got, file) = dds(8, 8, dxt1, 16, &[7; 32]).unwrap();
+        let (got, file) = dds(8, 8, dxt1, 4, 16, &[7; 32]).unwrap();
         assert_eq!((got, file.len()), (id(&[7; 32]), 128 + 32));
         assert_eq!(&file[84..88], b"DXT1");
-        assert!(dds(8, 8, 999, 16, &[0; 32]).is_none());
+        assert!(dds(8, 8, 999, 1, 16, &[0; 32]).is_none());
+        assert_eq!(super::recorded(&file), 4);
     }
 }
