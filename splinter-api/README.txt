@@ -62,7 +62,7 @@ Also from 1.20.0 a mod, or remote control, can move players and guards in co-op.
 Both copies move them at the same moment, so both players need this version and
 resyncing on.
 
-For the Steam version of the game. Provides interface 1.14.
+For the Steam version of the game. Provides interface 1.15.
 
 Install it first, then the mods you want:
   1. Close the game.
@@ -106,7 +106,8 @@ From 1.16.0 mods can be told of the graphics devices the game creates.
 
 From 1.17.0 mods can be given the textures the game loads: each still texture's
 first level, a few seconds after the game has stopped creating them. Nothing is
-hooked unless a mod asks. SplinterAPI.log counts what was given.
+hooked unless a mod asks. SplinterAPI.log counts what was given. From 1.22.0 a
+mod is also told how many sizes the game has each texture in.
 
 From 1.17.0 mods can also move a player or guard to another place. Nothing
 checks that there is room or a floor there. In co-op both copies must make the

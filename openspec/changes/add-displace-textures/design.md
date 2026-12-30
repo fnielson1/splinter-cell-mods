@@ -55,3 +55,10 @@ upscaling normal maps.
 - [AI enlargement smears text or faces] -> review a before-and-after sheet; list the bad ones to be left out.
 - [A sky or poster looks wrong] -> the same list.
 - [More memory than the game has] -> the limit, then a run through the level.
+
+## Where the smaller copies stop (2026-12-29)
+
+A chain down to 1x1 garbled a Seoul 3 sign: the game has its texture in one size and always draws from it, while with
+the pack it drew a tiny copy. Capture now records how many sizes the game has (in the first word the `.dds` header sets
+aside; interface 1.15), and the builder makes no copy smaller than the game's smallest. Most of the game's chains stop
+at 4 pixels; a few dozen textures a map have one size only.

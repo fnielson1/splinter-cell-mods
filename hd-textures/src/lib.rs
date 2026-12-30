@@ -206,6 +206,7 @@ pub extern "system" fn InitializeASI() {
         }
         // the game's own textures are wanted, so no pack is loaded
         if files.ini_int("capture", "Enabled", 0) != 0 {
+            capture::KNOWS_LEVELS.store(api.texture_levels(), Relaxed);
             let capturing = api.on_map(capture::map_opened) && api.on_texture(capture::texture);
             return log(if capturing {
                 "capturing textures: packs are off"

@@ -5,7 +5,7 @@
 /// A change that breaks existing mods.
 pub const MAJOR: u32 = 1;
 /// Something added at the end of the table.
-pub const MINOR: u32 = 14;
+pub const MINOR: u32 = 15;
 
 /// Whether an installed version serves a mod built for the wanted one.
 pub fn compatible(installed: (u32, u32), wanted: (u32, u32)) -> bool {
@@ -70,6 +70,9 @@ pub struct TextureInfo {
     pub rows: u32,
     /// `pitch * rows` bytes, valid only during the call.
     pub data: *const u8,
+    /// How many sizes the game has the texture in, this one included: 1 when it
+    /// has no smaller ones. Added in 1.15.
+    pub levels: u32,
 }
 
 /// Told of each texture, then once with null when there are no more for now.

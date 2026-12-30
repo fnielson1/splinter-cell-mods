@@ -147,8 +147,24 @@ def resized(image, size, filter):
     return Image.merge(image.mode, [channel.resize(size, filter) for channel in image.split()])
 
 
-def dds(image, alpha):
-    """A compressed .dds with every smaller version down to 1x1."""
+def game_levels(path):
+    """How many sizes the game has a captured texture in, or 0 when the capture
+    did not record it."""
+    return struct.unpack_from("<I", path.read_bytes(), 32)[0]
+
+
+def smallest_in_game(size, levels):
+    """The smallest size the game has a texture of `size` in, or 1x1 when that
+    was not recorded."""
+    if not levels:
+        return (1, 1)
+    return (max(1, size[0] >> levels - 1), max(1, size[1] >> levels - 1))
+
+
+def dds(image, alpha, smallest=(1, 1)):
+    """A compressed .dds with its smaller versions, none smaller than
+    `smallest`: further off the game would draw one of them where it has nothing
+    that small itself, and the picture turns to mush."""
     kind = "DXT5" if alpha else "DXT1"
     image = image if alpha else image.convert("RGB").convert("RGBA")
     levels = []
@@ -163,7 +179,7 @@ def dds(image, alpha):
         out = io.BytesIO()
         blocks.save(out, "DDS", pixel_format=kind)
         levels.append(out.getvalue())
-        if size == (1, 1):
+        if size[0] <= smallest[0] or size[1] <= smallest[1]:
             break
         size = (max(1, size[0] // 2), max(1, size[1] // 2))
     header = bytearray(levels[0][:128])
@@ -171,7 +187,8 @@ def dds(image, alpha):
     struct.pack_into("<I", header, 8, flags)
     struct.pack_into("<II", header, 12, image.height, image.width)
     struct.pack_into("<I", header, 28, len(levels))
-    struct.pack_into("<I", header, 108, 0x401008)  # complex, texture, mipmap
+    # complex, texture, mipmap
+    struct.pack_into("<I", header, 108, 0x401008 if len(levels) > 1 else 0x1000)
     return bytes(header) + b"".join(level[128:] for level in levels)
 
 
@@ -215,7 +232,7 @@ def build(folder, target, skip, largest, limit, enlarge=enlarge, sheet=None):
     if not files:
         raise SystemExit(f"no captured textures in {folder}")
     left_out = Counter()
-    images, sizes = {}, {}
+    images, sizes, smallest = {}, {}, {}
     for file in files:
         image = load(file)
         reason = why_not(file, image, skip)
@@ -223,6 +240,7 @@ def build(folder, target, skip, largest, limit, enlarge=enlarge, sheet=None):
             left_out[reason] += 1
         else:
             images[file.stem] = image
+            smallest[file.stem] = smallest_in_game(image.size, game_levels(file))
             sizes[file.stem] = (image.size, see_through(image))
     out, reduced = plan(sizes, largest, limit)
     if len(out) < len(sizes):
@@ -251,7 +269,7 @@ def build(folder, target, skip, largest, limit, enlarge=enlarge, sheet=None):
                     mask = wrapped(original.getchannel("A"))
                     mask = mask.resize((mask.width * SCALE, mask.height * SCALE), Image.LANCZOS)
                     image.putalpha(unwrapped(mask, original.size, size))
-                pack.writestr(f"{name}.dds", dds(image, alpha))
+                pack.writestr(f"{name}.dds", dds(image, alpha, smallest[name]))
                 lines.append(f"{name}|{name}.dds\r\n")
                 if sheet:
                     pairs.append((name, original, image.copy() if max(size) <= 512 else resized(image, (512, 512), Image.LANCZOS)))
