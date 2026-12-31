@@ -18,17 +18,31 @@ $info = @{
 if (-not $info) { throw "No part for the tag $Tag" }
 
 Set-Location $PSScriptRoot
-$previous = git tag --list "$part-v*" --sort=-v:refname | Where-Object { $_ -ne $Tag } | Select-Object -First 1
+# the release before this one by version, so that old notes can be made again
+$tags = @(git tag --list "$part-v*" --sort=-v:refname)
+$at = [array]::IndexOf($tags, $Tag)
+$previous = if ($at -lt 0) { $tags | Select-Object -First 1 } else { $tags[$at + 1] }
+$end = if ($at -lt 0) { 'HEAD' } else { $Tag }
+
+# the notes are ten lines at most
 $notes = @()
 if ($previous) {
+    # a mod's notes list its own changes, not those to the SDK all mods share
+    $own = @($info.Paths | Where-Object { $part -eq 'splinterapi' -or $_ -ne 'splinter-api-sdk' })
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    # commits that only say the new version tell a reader nothing
+    $changes = @(git log --no-merges '--format=%s' "$previous..$end" -- $own | Where-Object { $_ -notmatch '^[\w -]+ \d+\.\d+\.\d+$' })
+    if (-not $changes) { $changes = @('No changes of its own') }
+    $shown = if ($changes.Count -gt 4) { 3 } else { $changes.Count }
     $notes += "## Changes since $previous", ''
-    $notes += git log --no-merges '--format=- %s' "$previous..HEAD" -- $info.Paths
-    $notes += ''
+    $notes += $changes | Select-Object -First $shown | ForEach-Object { "- $_" }
+    if ($changes.Count -gt $shown) { $notes += "- and $($changes.Count - $shown) more" }
+} else {
+    $notes += 'First release.'
 }
-# the part's README says how to install it and which SplinterAPI it needs
-$notes += '```text'
-$notes += Get-Content (Join-Path $info.Folder 'README.txt') -Encoding UTF8
-$notes += '```'
+$first = if ($part -in 'splinterapi', 'audiofollow') { '' } else { ' after SplinterAPI' }
+$readme = "https://github.com/fnielson1/splinter-cell-mods/blob/$Tag/$($info.Folder)/README.txt"
+$notes += '', "Close the game and extract into the game folder$first. [More in the README]($readme)."
 # GitHub lists every part's releases together; the README's links search for this
 # word to show one part's
 $notes += '', "Search word: mod$part"
