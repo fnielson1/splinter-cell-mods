@@ -190,7 +190,8 @@ fn is_held(key: i32) -> bool {
 /// down here too.
 unsafe extern "system" fn async_key_state(key: i32) -> i16 {
     let f: KeyState = std::mem::transmute(ASYNC_KEY_STATE.load(Relaxed));
-    let real = f(key);
+    // the keys down in whatever is in front are not the game's
+    let real = if crate::remote::really_in_front() { f(key) } else { 0 };
     if is_held(key) { real | i16::MIN } else { real }
 }
 
@@ -276,6 +277,16 @@ unsafe fn collect(data: *mut u32) {
     }
 }
 
+/// Takes the movement and buttons out of a real mouse's RAWINPUT.
+unsafe fn ignore(data: *mut u32) {
+    if data.read_unaligned() == 0 {
+        // the buttons, raw buttons, x and y
+        for field in 5..=8 {
+            data.add(field).write_unaligned(0);
+        }
+    }
+}
+
 /// Answers for the movements posted here, and passes on real input.
 unsafe extern "system" fn get_raw_input(handle: usize, command: u32, data: *mut c_void, size: *mut u32, header: u32) -> u32 {
     let movement = lock(&RAW).1.iter().find(|(h, _)| *h == handle).map(|&(_, m)| m);
@@ -284,7 +295,11 @@ unsafe extern "system" fn get_raw_input(handle: usize, command: u32, data: *mut 
         let read = f(handle, command, data, size, header);
         const WHOLE: u32 = 0x1000_0003;
         if command == WHOLE && !data.is_null() && read != u32::MAX && read >= 40 {
-            collect(data.cast());
+            if crate::remote::really_in_front() {
+                collect(data.cast());
+            } else {
+                ignore(data.cast());
+            }
         }
         return read;
     };
@@ -466,6 +481,16 @@ mod tests {
         let mut up = key_message(0x11, false).0 as i32 as isize;
         assert!(!take_mark(&mut up));
         assert_eq!(up, key_message(0x11, false).0 as i32 as isize);
+    }
+
+    #[test]
+    fn an_ignored_mouse_keeps_its_header_and_loses_what_it_did() {
+        let mut mouse = [0, 40, 7, 0, 1, 2, 3, 5, 6, 8];
+        unsafe { ignore(mouse.as_mut_ptr()) };
+        assert_eq!(mouse, [0, 40, 7, 0, 1, 0, 0, 0, 0, 8]);
+        let mut keyboard = [1; 10];
+        unsafe { ignore(keyboard.as_mut_ptr()) };
+        assert_eq!(keyboard, [1; 10]);
     }
 
     #[test]

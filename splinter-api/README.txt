@@ -132,7 +132,8 @@ System\scripts\SplinterAPI.ini with these two lines and restart the game:
 From 1.24.3 a copy behind other windows no longer takes the mouse pointer while a
 program is connected. A copy started with the environment variable
 SPLINTERAPI_BACKGROUND=1 also leaves the focus where it is, and is kept in a window
-when the game asks for the full screen.
+when the game asks for the full screen. From 1.24.4 a copy
+behind other windows also ignores the real mouse and keyboard.
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 

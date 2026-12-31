@@ -207,7 +207,9 @@ static RAISE: AtomicUsize = AtomicUsize::new(0);
 static SHOW: AtomicUsize = AtomicUsize::new(0);
 static POSITION: AtomicUsize = AtomicUsize::new(0);
 
-fn really_in_front() -> bool {
+/// Whether the game is the program in front, whatever it has been told. What the
+/// person at the PC does with mouse and keyboard is meant for it only then.
+pub fn really_in_front() -> bool {
     let original = FOREGROUND.load(Relaxed);
     if original == 0 {
         return true;
