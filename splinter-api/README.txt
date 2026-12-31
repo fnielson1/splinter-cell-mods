@@ -139,6 +139,10 @@ From 1.24.5 solo missions in co-op stay in step while a script waits for a voice
 line, which lost the session at the elevator in the first Seoul mission, and a
 failed solo mission shows Mission Failed to both players, not only the host. Both
 players need this version.
+
+From 1.24.6 a finished solo mission in co-op shows Mission Complete to the host
+too where the mission has an ending video (the second Seoul mission, Bathhouse
+and Kokubo). The video is left out of co-op to do it; single player keeps it.
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 
