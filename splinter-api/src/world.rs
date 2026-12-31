@@ -317,6 +317,21 @@ impl World {
         found
     }
 
+    /// Whether `interaction` is with a character that has no model, which the
+    /// game's grab reads without looking.
+    pub unsafe fn grabs_no_model(&self, interaction: *const u8) -> bool {
+        let mut class = pointer(interaction, CLASS);
+        while !class.is_null() && self.text(word(class, NAME)) != b"ENpcZoneInteraction" {
+            class = pointer(class, SUPER);
+        }
+        if class.is_null() {
+            return false;
+        }
+        let Some(at) = self.variable(interaction, "npc") else { return false };
+        let npc = pointer(interaction, at);
+        !npc.is_null() && self.variable(npc, "Mesh").is_some_and(|mesh| pointer(npc, mesh).is_null())
+    }
+
     unsafe fn controller(&self, pawn: *const u8) -> Option<*mut u8> {
         static NUMBER: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
         let class = (*NUMBER.get_or_init(|| {
