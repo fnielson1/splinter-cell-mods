@@ -2,16 +2,16 @@
 
 Mods for Tom Clancy's Splinter Cell Chaos Theory (Steam).
 
-| Mod | What it does |
-|---|---|
-| SplinterAPI | Does the hooking into the game for the other mods, which need it |
-| [ip-overlay](ip-overlay/README.txt) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
-| [menu-mouse](menu-mouse/README.txt) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
-| [cheats](cheats/README.txt) | Cheats switched in the settings; invisibility to the guards and invulnerability (co-op and single player) |
-| [hd-textures](hd-textures/README.txt) | Replaces the game's textures with texture packs you add or make from its own (co-op and single player) |
-| [audio-follow](audio-follow/README.txt) | Moves the sound to the new output when you change it in Windows while playing; needs DSOAL (co-op and single player) |
-| [level-editor](level-editor/README.txt) | Move guards and delete guards or objects from inside a mission, and keep it, also in co-op |
-| [solo-coop](solo-coop/README.txt) | The solo missions in the co-op MISSION list, for two players. Not played through |
+| Mod | Releases | What it does |
+|---|---|---|
+| SplinterAPI | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modsplinterapi) | Does the hooking into the game for the other mods, which need it |
+| [ip-overlay](ip-overlay/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modipoverlay) | Shows your IP addresses and who the game is connected to while hosting or joining; joins a host by a typed IP |
+| [menu-mouse](menu-mouse/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modmenumouse) | Adds a setting for the mouse sensitivity of the menus and the quick inventory (co-op and single player) |
+| [cheats](cheats/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modcheats) | Cheats switched in the settings; invisibility to the guards and invulnerability (co-op and single player) |
+| [hd-textures](hd-textures/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modhdtextures) | Replaces the game's textures with texture packs you add or make from its own (co-op and single player) |
+| [audio-follow](audio-follow/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modaudiofollow) | Moves the sound to the new output when you change it in Windows while playing; needs DSOAL (co-op and single player) |
+| [level-editor](level-editor/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modleveleditor) | Move guards and delete guards or objects from inside a mission, and keep it, also in co-op |
+| [solo-coop](solo-coop/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modsolocoop) | The solo missions in the co-op MISSION list, for two players. Not played through |
 
 ## Install
 
@@ -19,16 +19,16 @@ Each part is its own download on the
 [releases page](https://github.com/fnielson1/splinter-cell-mods/releases), with
 its own version:
 
-| Download | Releases | Release tags | Contains |
-|---|---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modsplinterapi) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.17 |
-| [IP overlay](ip-overlay/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modipoverlay) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
-| [Menu mouse](menu-mouse/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modmenumouse) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
-| [Cheats](cheats/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modcheats) | `cheats-v*` | the cheats. Needs interface 1.1 |
-| [HD textures](hd-textures/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modhdtextures) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
-| [Audio follow](audio-follow/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modaudiofollow) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
-| [Level editor](level-editor/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modleveleditor) | `leveleditor-v*` | the level editor. Needs interface 1.13 |
-| [Solo co-op](solo-coop/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modsolocoop) | `solocoop-v*` | the solo missions in co-op. Needs interface 1.16 |
+| Download | Release tags | Contains |
+|---|---|---|
+| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.17 |
+| [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
+| [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
+| [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
+| [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
+| [Audio follow](audio-follow/README.txt) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
+| [Level editor](level-editor/README.txt) | `leveleditor-v*` | the level editor. Needs interface 1.13 |
+| [Solo co-op](solo-coop/README.txt) | `solocoop-v*` | the solo missions in co-op. Needs interface 1.16 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
