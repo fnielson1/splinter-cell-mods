@@ -1,7 +1,10 @@
 # Starts two copies of the game side by side on this PC, for driving with
 # remote.ps1. The Widescreen Fix is set to a small window for the launch only.
+# With -Background the copies do not take the focus or the mouse, so that the PC
+# can be used meanwhile (needs SplinterAPI 1.24.3).
 param(
-    [string]$Game = "${env:ProgramFiles(x86)}\Steam\steamapps\common\Splintercell Chaos Theory"
+    [string]$Game = "${env:ProgramFiles(x86)}\Steam\steamapps\common\Splintercell Chaos Theory",
+    [switch]$Background
 )
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\GameDriver.psm1"
@@ -19,6 +22,10 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
+
+# the copies started from here inherit this; SplinterAPI reads it
+$before = $env:SPLINTERAPI_BACKGROUND
+if ($Background) { $env:SPLINTERAPI_BACKGROUND = '1' }
 
 $original = [IO.File]::ReadAllBytes($ini)
 try {
@@ -53,13 +60,14 @@ try {
     Wait-Menu $second
 } finally {
     [IO.File]::WriteAllBytes($ini, $original)
+    $env:SPLINTERAPI_BACKGROUND = $before
 }
 
 $x = 0
 foreach ($copy in $first, $second) {
     $copy.Refresh()
-    # keep the size and order, only move
-    [void][Win]::SetWindowPos($copy.MainWindowHandle, [IntPtr]::Zero, $x, 0, 0, 0, 5)
+    # keep the size and order, only move, and do not activate
+    [void][Win]::SetWindowPos($copy.MainWindowHandle, [IntPtr]::Zero, $x, 0, 0, 0, 0x15)
     $x += 958
     "$($copy.Id)"
 }

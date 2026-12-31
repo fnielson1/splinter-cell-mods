@@ -4,14 +4,15 @@
 #
 #   .\tools\start-coop.ps1
 #   .\tools\start-coop.ps1 -Mission 'SEOUL 3'
+#   .\tools\start-coop.ps1 -Background    leaves the focus and the mouse alone
 #
 # Both copies use the current profile, and nobody else on the network may be
 # hosting a game with its name.
-param([string]$Mission = 'PANAMA')
+param([string]$Mission = 'PANAMA', [switch]$Background)
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\GameDriver.psm1"
 
-$ids = @(& "$PSScriptRoot\start-two.ps1" | Where-Object { $_ -match '^\d+$' })
+$ids = @(& "$PSScriptRoot\start-two.ps1" -Background:$Background | Where-Object { $_ -match '^\d+$' })
 $hostGame = Connect-Game -Id $ids[0]
 $joinGame = Connect-Game -Id $ids[1]
 try {

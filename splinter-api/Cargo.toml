@@ -1,6 +1,6 @@
 [package]
 name = "splinter-api"
-version = "1.24.2"
+version = "1.24.3"
 edition = "2021"
 
 [lib]
@@ -23,6 +23,7 @@ features = [
     "Win32_System_Memory",
     "Win32_System_Pipes",
     "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ]
