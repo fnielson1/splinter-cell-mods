@@ -9,12 +9,17 @@
 //! The game also gives each player their own list of objectives and notes, and a
 //! script writes to the list of whoever last set it off. A solo map's scripts
 //! count on there being one Sam, so both players are given the same list.
+//!
+//! The list also says whether the mission is over, and a player whose list says
+//! it has failed is not ended again, so gets no screen. Each player therefore
+//! has their own list back while the mission ends.
 
 use super::{natives, pointer, word, World, CLASS, NAME};
-use crate::log;
+use crate::{hooks, log};
 use splinter_api_sdk::signature;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, Once, OnceLock};
+use std::ffi::c_void;
 
 /// Code found by what surrounds it, with how far in the bytes to change are.
 struct Site {
@@ -231,6 +236,53 @@ const LOOK_AGAIN: u32 = 30;
 /// The two players' controllers, each with its place in the array of objects.
 static PLAYERS: Mutex<Option<[(u32, usize); 2]>> = Mutex::new(None);
 static WAIT: AtomicU32 = AtomicU32::new(0);
+/// What the sharing replaced.
+static OWN: Mutex<Option<Shared>> = Mutex::new(None);
+static ENDING: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy)]
+struct Shared {
+    players: [usize; 2],
+    /// Where a player keeps their list.
+    at: [usize; 2],
+    own: [usize; 2],
+    list: usize,
+}
+
+/// Gives the players their own lists back, if `player` is one of two who still
+/// share the one they were given.
+unsafe fn unshare(shared: &Shared, player: *const u8) -> bool {
+    let field = |i: usize| (shared.players[i] as *mut u8).add(shared.at[i]).cast::<usize>();
+    if !shared.players.contains(&(player as usize)) || (0..2).any(|i| field(i).read_unaligned() != shared.list) {
+        return false;
+    }
+    (0..2).for_each(|i| field(i).write_unaligned(shared.own[i]));
+    true
+}
+
+/// A player's mission is ending.
+unsafe extern "thiscall" fn on_end(object: *const u8, frame: *mut c_void, result: *mut c_void) {
+    if let Some(shared) = *crate::lock(&OWN) {
+        if unshare(&shared, object) {
+            log("co-op map: each player has their own list again to end the mission");
+        }
+    }
+    let game: natives::Native = std::mem::transmute(ENDING.load(Relaxed));
+    game(object, frame, result);
+}
+
+fn hook_end() {
+    static HOOKED: Once = Once::new();
+    HOOKED.call_once(|| {
+        let hooked = unsafe { natives::at(natives::END_SCREEN) }.and_then(|function| {
+            let ok = unsafe { hooks::create_at(function, on_end as *const (), &ENDING) && hooks::enable() };
+            ok.then_some(()).ok_or_else(|| "the hook failed".into())
+        });
+        if let Err(message) = hooked {
+            log(&format!("co-op map: a failed mission shows its screen to one player only: {message}"));
+        }
+    });
+}
 
 /// The two players' controllers, in the order of their names.
 unsafe fn players(world: &World) -> Option<[*const u8; 2]> {
@@ -283,6 +335,13 @@ pub unsafe fn one_list(world: &World) {
     }
     let Some(keep) = chosen(lists.map(|l| word(l, ENTRIES))) else { return };
     let (other, at) = (1 - keep, [first.0, second.0]);
+    hook_end();
+    *crate::lock(&OWN) = Some(Shared {
+        players: both.map(|p| p as usize),
+        at,
+        own: lists.map(|l| l as usize),
+        list: lists[keep] as usize,
+    });
     both[other].add(at[other]).cast_mut().cast::<*const u8>().write_unaligned(lists[keep]);
     log("co-op map: both players share one list of objectives");
 }
@@ -306,6 +365,18 @@ mod tests {
         assert_eq!(STEPS[first_step("01_lighthouse")], [0.0, 80.0]);
         assert_eq!(STEPS[first_step("07_battery")], [80.0, 0.0]);
         assert_eq!(STEPS[first_step("06_hokkaido")], [80.0, 0.0]);
+    }
+
+    #[test]
+    fn players_have_their_own_lists_back_to_end() {
+        let mut fields = [[7usize], [7usize]];
+        let players = [fields[0].as_mut_ptr() as usize, fields[1].as_mut_ptr() as usize];
+        let shared = Shared { players, at: [0, 0], own: [7, 8], list: 7 };
+        assert!(!unsafe { unshare(&shared, std::ptr::null()) });
+        assert!(unsafe { unshare(&shared, players[1] as *const u8) });
+        assert_eq!([fields[0][0], fields[1][0]], [7, 8]);
+        // no longer shared, so nothing is put back
+        assert!(!unsafe { unshare(&shared, players[0] as *const u8) });
     }
 
     #[test]

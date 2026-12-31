@@ -35,6 +35,7 @@ mod resync;
 mod screen;
 mod shared;
 mod sight;
+mod sound_waits;
 mod textures;
 mod view;
 mod whistle;
@@ -175,6 +176,7 @@ pub extern "system" fn InitializeASI() {
     if let Some(files) = FILES.get().filter(|_| !is_versus()) {
         if files.ini_int("coop", "sync_fix", 1) != 0 {
             coop::install();
+            sound_waits::install();
         }
         if files.ini_int("coop", "resync", 1) != 0 {
             resync::start();

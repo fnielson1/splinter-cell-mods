@@ -101,6 +101,10 @@ technician). Nothing in the list is known to need correcting yet; the rows marke
 - A kill volume ends the mission for both (`EVolume.Touch`, `EndMissionCoop`).
 - Which end-of-mission path the native `EPattern.EndMission` takes in co-op is not known: **test**.
 
+The shared list also carries whether the mission is over. A player ending a failed mission returns early when their
+list already says it failed, so with one list only the first player got the Game Over screen. Native 0x659, which each
+player's controller calls as it ends, now gives both players their own list back first.
+
 ### Played with two copies
 
 The second player was moved with the co-op teleport and played through their own copy.

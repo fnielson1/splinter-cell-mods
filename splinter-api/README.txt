@@ -134,6 +134,11 @@ program is connected. A copy started with the environment variable
 SPLINTERAPI_BACKGROUND=1 also leaves the focus where it is, and is kept in a window
 when the game asks for the full screen. From 1.24.4 a copy
 behind other windows also ignores the real mouse and keyboard.
+
+From 1.24.5 solo missions in co-op stay in step while a script waits for a voice
+line, which lost the session at the elevator in the first Seoul mission, and a
+failed solo mission shows Mission Failed to both players, not only the host. Both
+players need this version.
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 
