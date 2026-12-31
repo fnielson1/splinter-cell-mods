@@ -36,6 +36,7 @@ mod screen;
 mod shared;
 mod sight;
 mod sound_waits;
+mod outro;
 mod textures;
 mod view;
 mod whistle;
@@ -177,6 +178,7 @@ pub extern "system" fn InitializeASI() {
         if files.ini_int("coop", "sync_fix", 1) != 0 {
             coop::install();
             sound_waits::install();
+            outro::install();
         }
         if files.ini_int("coop", "resync", 1) != 0 {
             resync::start();
