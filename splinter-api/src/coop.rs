@@ -5,7 +5,12 @@
 //! update different guards. Both copies run the same simulation from the same
 //! random numbers and compare the results, so one such guard is enough to make
 //! them drift apart and end the session: on Panama it happens as the mission
-//! starts. In co-op no guard is skipped. Outside co-op the game is left as it is.
+//! starts. In co-op no guard is skipped.
+//!
+//! The game also unloads the model of a guard it skips, and some are skipped
+//! until a script has need of them. One who is moved next to such a guard finds
+//! nothing there, or cannot grab them. So a guard near a player is not skipped
+//! outside co-op either, and the game loads the model.
 
 use crate::{hooks, log};
 use splinter_api_sdk::signature;
@@ -97,5 +102,10 @@ unsafe extern "thiscall" fn may_skip(character: *mut c_void) -> u32 {
         return 0;
     }
     let game: SkipFn = std::mem::transmute(SKIP.load(Relaxed));
-    game(character)
+    let skip = game(character);
+    // the answer is in the low byte
+    if skip & 0xFF != 0 && crate::grab::player_near(character.cast()) {
+        return 0;
+    }
+    skip
 }

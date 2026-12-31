@@ -47,6 +47,10 @@ Tested with two copies on one PC, not yet between two PCs.
 From 1.24.2 it also keeps the game from closing on a grab of a character that has no model
 yet, which teleporting next to one can lead to. That grab is not offered.
 
+From 1.24.7 a character within about 2 m of a player has its model, also one the game had
+unloaded, so it can be seen and grabbed. Farther off, the game loads and unloads
+characters as it did before.
+
 From 1.18.0 co-op players can whistle (V by default). The game binds the key in
 co-op but ignores it on multiplayer maps. Guards hear a whistle, so both players
 need SplinterAPI 1.18.0 or newer: with it on one PC only, a whistle there can end

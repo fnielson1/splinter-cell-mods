@@ -332,6 +332,46 @@ impl World {
         !npc.is_null() && self.variable(npc, "Mesh").is_some_and(|mesh| pointer(npc, mesh).is_null())
     }
 
+    /// Whether a player is within `range` of the character `pawn`. Only the
+    /// level's controllers are looked at, as the game asks this every frame.
+    pub unsafe fn player_near(&self, pawn: *const u8, range: f32) -> bool {
+        let next = |object: *const u8, name| match object.is_null() {
+            true => std::ptr::null(),
+            false => self.variable(object, name).map_or(std::ptr::null(), |at| pointer(object, at)),
+        };
+        let place = |object: *const u8| {
+            let at = self.variable(object, "Location")?;
+            Some(object.add(at).cast::<[f32; 3]>().read_unaligned())
+        };
+        let Some(own) = place(pawn) else { return false };
+        let mut controller = next(next(pawn, "Level"), "ControllerList");
+        // a level has far fewer; a list that loops is not followed for ever
+        for _ in 0..512 {
+            if controller.is_null() {
+                break;
+            }
+            if self.is_player(controller) {
+                let theirs = next(controller, "Pawn");
+                let near = !theirs.is_null()
+                    && theirs != pawn
+                    && place(theirs).is_some_and(|theirs| (0..3).map(|i| (theirs[i] - own[i]).powi(2)).sum::<f32>() <= range * range);
+                if near {
+                    return true;
+                }
+            }
+            controller = next(controller, "nextController");
+        }
+        false
+    }
+
+    unsafe fn is_player(&self, object: *const u8) -> bool {
+        let mut class = pointer(object, CLASS);
+        while !class.is_null() && self.text(word(class, NAME)) != b"PlayerController" {
+            class = pointer(class, SUPER);
+        }
+        !class.is_null()
+    }
+
     unsafe fn controller(&self, pawn: *const u8) -> Option<*mut u8> {
         static NUMBER: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
         let class = (*NUMBER.get_or_init(|| {
