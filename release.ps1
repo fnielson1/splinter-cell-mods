@@ -29,6 +29,9 @@ if ($previous) {
 $notes += '```text'
 $notes += Get-Content (Join-Path $info.Folder 'README.txt') -Encoding UTF8
 $notes += '```'
+# GitHub lists every part's releases together; the README's links search for this
+# word to show one part's
+$notes += '', "Search word: mod$part"
 
 if ($NotesOnly) { return $notes }
 
