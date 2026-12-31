@@ -19,16 +19,16 @@ Each part is its own download on the
 [releases page](https://github.com/fnielson1/splinter-cell-mods/releases), with
 its own version:
 
-| Download | Release tags | Contains |
-|---|---|---|
-| [SplinterAPI](splinter-api/README.txt) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.17 |
-| [IP overlay](ip-overlay/README.txt) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
-| [Menu mouse](menu-mouse/README.txt) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
-| [Cheats](cheats/README.txt) | `cheats-v*` | the cheats. Needs interface 1.1 |
-| [HD textures](hd-textures/README.txt) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
-| [Audio follow](audio-follow/README.txt) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
-| [Level editor](level-editor/README.txt) | `leveleditor-v*` | the level editor. Needs interface 1.13 |
-| [Solo co-op](solo-coop/README.txt) | `solocoop-v*` | the solo missions in co-op. Needs interface 1.16 |
+| Download | Releases | Release tags | Contains |
+|---|---|---|---|
+| [SplinterAPI](splinter-api/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modsplinterapi) | `splinterapi-v*` | SplinterAPI and the ASI loader. Interface 1.17 |
+| [IP overlay](ip-overlay/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modipoverlay) | `ipoverlay-v*` | the overlay. Needs interface 1.0 |
+| [Menu mouse](menu-mouse/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modmenumouse) | `menumouse-v*` | the mouse mod. Needs interface 1.0 |
+| [Cheats](cheats/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modcheats) | `cheats-v*` | the cheats. Needs interface 1.1 |
+| [HD textures](hd-textures/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modhdtextures) | `hdtextures-v*` | the texture replacer, gMod and pack tools. Needs interface 1.11; saving textures needs 1.12 |
+| [Audio follow](audio-follow/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modaudiofollow) | `audiofollow-v*` | the sound mod. Needs DSOAL, not SplinterAPI |
+| [Level editor](level-editor/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modleveleditor) | `leveleditor-v*` | the level editor. Needs interface 1.13 |
+| [Solo co-op](solo-coop/README.txt) | [all](https://github.com/fnielson1/splinter-cell-mods/releases?q=modsolocoop) | `solocoop-v*` | the solo missions in co-op. Needs interface 1.16 |
 
 Close the game, then extract SplinterAPI and then each mod you want into the game
 folder (`...\steamapps\common\Splintercell Chaos Theory`).
