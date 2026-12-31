@@ -129,6 +129,10 @@ you can control the game while it is on. To turn it off, create
 System\scripts\SplinterAPI.ini with these two lines and restart the game:
   [remote]
   enabled=0
+From 1.24.3 a copy behind other windows no longer takes the mouse pointer while a
+program is connected. A copy started with the environment variable
+SPLINTERAPI_BACKGROUND=1 also leaves the focus where it is, and is kept in a window
+when the game asks for the full screen.
 Each running copy listens on \\.\pipe\SplinterAPI-<process id>.
 The commands are listed in tools\remote.ps1 in the source.
 

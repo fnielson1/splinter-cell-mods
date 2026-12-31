@@ -129,8 +129,23 @@ unsafe fn note_size(params: *const u32) {
     }
 }
 
+/// A device that takes the whole screen also takes the focus and the pointer,
+/// so a background copy asks for a window instead. Direct3D 9 only.
+unsafe fn keep_windowed(params: *mut u32) {
+    // D3DPRESENT_PARAMETERS
+    const WINDOWED: usize = 8;
+    const REFRESH_RATE: usize = 12;
+    let direct3d9 = API.get().is_some_and(|api| api.dll == D3D9.dll);
+    if direct3d9 && crate::remote::background() && !params.is_null() && *params.add(WINDOWED) == 0 {
+        log(&format!("kept in a window: {}x{} was asked for in full screen", *params, *params.add(1)));
+        *params.add(WINDOWED) = 1;
+        *params.add(REFRESH_RATE) = 0;
+    }
+}
+
 unsafe extern "system" fn hook_create_device(d3d: *mut c_void, adapter: u32, kind: u32, focus: Ptr, flags: u32, params: *mut u32, out: *mut *mut c_void) -> i32 {
     let original: CreateDevice = std::mem::transmute(ORIG_CREATE_DEVICE.load(Relaxed));
+    keep_windowed(params);
     let result = original(d3d, adapter, kind, focus, flags, params, out);
     WINDOW.store(focus as usize, Relaxed);
     log(&format!("CreateDevice -> 0x{:08X}", result as u32));
@@ -172,6 +187,7 @@ unsafe extern "system" fn hook_present(device: *mut c_void, src: Ptr, dst: Ptr, 
 
 unsafe extern "system" fn hook_reset(device: *mut c_void, params: *mut u32) -> i32 {
     let original: Reset = std::mem::transmute(ORIG_RESET.load(Relaxed));
+    keep_windowed(params);
     let result = original(device, params);
     if result >= 0 {
         note_size(params);

@@ -20,6 +20,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, GetWindowThreadProcessId, SetWindowsHookExW, HCBT_ACTIVATE, WH_CBT, SWP_NOACTIVATE, SW_RESTORE, SW_SHOW, SW_SHOWDEFAULT, SW_SHOWNOACTIVATE, SW_SHOWNORMAL,
+};
+use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PeekNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
 };
@@ -192,6 +196,135 @@ unsafe extern "system" fn active_window() -> usize {
     window_query(&ACTIVE)
 }
 
+// A game that is told it has the focus also takes the mouse pointer: it clips,
+// moves and captures it, and with a copy behind other windows that is the
+// pointer of whoever is working in them. These go through only while the game
+// really is in front.
+static CLIP: AtomicUsize = AtomicUsize::new(0);
+static PLACE: AtomicUsize = AtomicUsize::new(0);
+static CAPTURE: AtomicUsize = AtomicUsize::new(0);
+static RAISE: AtomicUsize = AtomicUsize::new(0);
+static SHOW: AtomicUsize = AtomicUsize::new(0);
+static POSITION: AtomicUsize = AtomicUsize::new(0);
+
+fn really_in_front() -> bool {
+    let original = FOREGROUND.load(Relaxed);
+    if original == 0 {
+        return true;
+    }
+    let mut owner = 0;
+    unsafe {
+        let f: WindowQuery = std::mem::transmute(original);
+        GetWindowThreadProcessId(f() as _, &mut owner);
+        owner == std::process::id()
+    }
+}
+
+unsafe extern "system" fn clip_cursor(area: *const c_void) -> i32 {
+    // letting the pointer go (no area) is always allowed
+    if !area.is_null() && !really_in_front() {
+        return 1;
+    }
+    let f: unsafe extern "system" fn(*const c_void) -> i32 = std::mem::transmute(CLIP.load(Relaxed));
+    f(area)
+}
+
+unsafe extern "system" fn set_cursor_pos(x: i32, y: i32) -> i32 {
+    if !really_in_front() {
+        return 1;
+    }
+    let f: unsafe extern "system" fn(i32, i32) -> i32 = std::mem::transmute(PLACE.load(Relaxed));
+    f(x, y)
+}
+
+unsafe extern "system" fn set_capture(window: usize) -> usize {
+    if !really_in_front() {
+        return 0;
+    }
+    let f: unsafe extern "system" fn(usize) -> usize = std::mem::transmute(CAPTURE.load(Relaxed));
+    f(window)
+}
+
+// The rest is only for a copy started to stay in the background.
+
+unsafe extern "system" fn set_foreground_window(_window: usize) -> i32 {
+    1
+}
+
+unsafe extern "system" fn show_window(window: usize, how: i32) -> i32 {
+    let how = match how {
+        SW_SHOWNORMAL | SW_SHOW | SW_RESTORE | SW_SHOWDEFAULT => SW_SHOWNOACTIVATE,
+        other => other,
+    };
+    let f: unsafe extern "system" fn(usize, i32) -> i32 = std::mem::transmute(SHOW.load(Relaxed));
+    f(window, how)
+}
+
+unsafe extern "system" fn set_window_pos(
+    window: usize,
+    after: usize,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    flags: u32,
+) -> i32 {
+    type Position = unsafe extern "system" fn(usize, usize, i32, i32, i32, i32, u32) -> i32;
+    let f: Position = std::mem::transmute(POSITION.load(Relaxed));
+    f(window, after, x, y, width, height, flags | SWP_NOACTIVATE)
+}
+
+/// Windows asks before it activates one of this thread's windows, whoever asked
+/// for that: a background copy says no.
+unsafe extern "system" fn refuse_activation(code: i32, wparam: usize, lparam: isize) -> isize {
+    if code == HCBT_ACTIVATE as i32 {
+        return 1;
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
+/// Whether this copy was started to stay in the background.
+pub fn background() -> bool {
+    std::env::var_os("SPLINTERAPI_BACKGROUND").is_some_and(|v| v == "1")
+}
+
+/// Has this thread's windows refuse to be activated.
+unsafe fn stay_behind() -> bool {
+    !SetWindowsHookExW(WH_CBT, Some(refuse_activation), std::ptr::null_mut(), GetCurrentThreadId()).is_null()
+}
+
+// The splash screen is a dialog that the game makes on a thread of its own, so
+// whichever thread is about to make one is told the same.
+
+static DIALOG_W: AtomicUsize = AtomicUsize::new(0);
+static DIALOG_A: AtomicUsize = AtomicUsize::new(0);
+static MODELESS_W: AtomicUsize = AtomicUsize::new(0);
+static MODELESS_A: AtomicUsize = AtomicUsize::new(0);
+
+/// `DialogBoxParam` and `CreateDialogParam` take and return the same sizes.
+unsafe fn dialog_behind(original: &AtomicUsize, module: usize, template: usize, parent: usize, procedure: usize, value: isize) -> isize {
+    type Dialog = unsafe extern "system" fn(usize, usize, usize, usize, isize) -> isize;
+    stay_behind();
+    let f: Dialog = std::mem::transmute(original.load(Relaxed));
+    f(module, template, parent, procedure, value)
+}
+
+unsafe extern "system" fn dialog_box_w(m: usize, t: usize, p: usize, f: usize, v: isize) -> isize {
+    dialog_behind(&DIALOG_W, m, t, p, f, v)
+}
+
+unsafe extern "system" fn dialog_box_a(m: usize, t: usize, p: usize, f: usize, v: isize) -> isize {
+    dialog_behind(&DIALOG_A, m, t, p, f, v)
+}
+
+unsafe extern "system" fn create_dialog_w(m: usize, t: usize, p: usize, f: usize, v: isize) -> isize {
+    dialog_behind(&MODELESS_W, m, t, p, f, v)
+}
+
+unsafe extern "system" fn create_dialog_a(m: usize, t: usize, p: usize, f: usize, v: isize) -> isize {
+    dialog_behind(&MODELESS_A, m, t, p, f, v)
+}
+
 /// Lets the game be told its window has the focus, once.
 pub fn hook_focus() {
     static HOOKED: Once = Once::new();
@@ -201,6 +334,25 @@ pub fn hook_focus() {
         let f = hooks::create_api("user32.dll", "GetActiveWindow", active_window as *const (), &ACTIVE);
         if !(d && e && f && hooks::enable()) {
             log("the mouse will not work without focus");
+            return;
+        }
+        let mut held = hooks::create_api("user32.dll", "ClipCursor", clip_cursor as *const (), &CLIP);
+        held &= hooks::create_api("user32.dll", "SetCursorPos", set_cursor_pos as *const (), &PLACE);
+        held &= hooks::create_api("user32.dll", "SetCapture", set_capture as *const (), &CAPTURE);
+        if background() {
+            held &= hooks::create_api("user32.dll", "SetForegroundWindow", set_foreground_window as *const (), &RAISE);
+            held &= hooks::create_api("user32.dll", "ShowWindow", show_window as *const (), &SHOW);
+            held &= hooks::create_api("user32.dll", "SetWindowPos", set_window_pos as *const (), &POSITION);
+            // the game makes its window on this thread, after this
+            held &= stay_behind();
+            held &= hooks::create_api("user32.dll", "DialogBoxParamW", dialog_box_w as *const (), &DIALOG_W);
+            held &= hooks::create_api("user32.dll", "DialogBoxParamA", dialog_box_a as *const (), &DIALOG_A);
+            held &= hooks::create_api("user32.dll", "CreateDialogParamW", create_dialog_w as *const (), &MODELESS_W);
+            held &= hooks::create_api("user32.dll", "CreateDialogParamA", create_dialog_a as *const (), &MODELESS_A);
+            log("started to stay in the background");
+        }
+        if !(held && hooks::enable()) {
+            log("this copy may take the mouse or the focus while behind other windows");
         }
     });
 }
