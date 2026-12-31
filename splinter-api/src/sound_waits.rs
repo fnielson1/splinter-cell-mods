@@ -85,7 +85,7 @@ unsafe fn hook() -> Result<(), String> {
     coop::find_session()?;
     let found = [signature::locate(SOUND)?, signature::locate(SPEECH)?];
     let ours: [PollFn; 2] = [sound, speech];
-    let created = (0..2).all(|i| hooks::create_at(found[i] as *mut c_void, ours[i] as *const (), &ORIGINAL[i]));
+    let created = (0..2).all(|i| hooks::create_at(found[i], ours[i] as *const (), &ORIGINAL[i]));
     (created && hooks::enable()).then_some(()).ok_or_else(|| "the hook failed".into())
 }
 

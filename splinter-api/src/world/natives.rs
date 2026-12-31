@@ -14,6 +14,9 @@ const SET_COLLISION: usize = 262;
 const DESTROY: usize = 279;
 /// Actor.GetCurrentMapName's number.
 pub const MAP_NAME: usize = 1419;
+/// What starts the wait for the screen a mission ends with, called by a
+/// player's controller as it ends.
+pub const END_SCREEN: usize = 0x659;
 /// What reads a string out of a script's code, among the same functions.
 const STRING_CONST: usize = 0x1f;
 
