@@ -38,6 +38,7 @@ mod sight;
 mod sound_waits;
 mod outro;
 mod textures;
+mod trace;
 mod view;
 mod whistle;
 mod world;
@@ -182,6 +183,9 @@ pub extern "system" fn InitializeASI() {
         }
         let coop = |key, default| files.ini_int("coop", key, default) != 0;
         resync::start(coop("resync", 0), coop("reseed", 1), coop("moves", 1));
+        if coop("trace", 1) {
+            trace::start();
+        }
         if files.ini_int("coop", "whistle", 1) != 0 {
             whistle::install();
         }

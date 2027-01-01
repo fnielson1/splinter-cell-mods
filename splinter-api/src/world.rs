@@ -24,6 +24,11 @@ const SET_ROTATION: &str = "83 ec 34 53 56 57 8b c1 33 d2 52 52 52 52 89 54 24 1
 /// Seeds the random numbers, which are at `GENERATOR` in the co-op session.
 const SEED: &str = "8b 44 24 04 89 01 c7 81 c0 09 00 00 01 00 00 00 ba 70 02 00 00";
 const GENERATOR: usize = 0xB8;
+/// In the generator, how far it is through its numbers.
+const DRAWN: usize = 0x9C0;
+/// In the co-op session, four words that go into the check, among them the game's
+/// time and frame numbers.
+const CHECKED: usize = 0x54;
 /// Code that adds to the game's running sum of how actors have turned, and where
 /// in it the sum's address is. The sum goes into the check with every frame.
 const TURNS: (&str, usize) = ("74 1a 8d 44 24 14 50 b9 ?? ?? ?? ?? e8 ?? ?? ?? ?? 5e 8d 4c 24 0c 5f e9", 8);
@@ -420,6 +425,59 @@ impl World {
                     controller.add(at).cast::<u32>().write_unaligned(more[GOAL.len() + i]);
                 }
             }
+        }
+    }
+
+    /// The running sum of how actors have turned.
+    pub unsafe fn turns(&self) -> u32 {
+        self.turns.read_unaligned()
+    }
+
+    /// How many shared random numbers have been drawn since they were seeded,
+    /// counting again every 624.
+    pub unsafe fn draws(&self) -> u32 {
+        let session = coop::session();
+        if session.is_null() {
+            return 0;
+        }
+        word(session.cast(), GENERATOR + DRAWN)
+    }
+
+    pub unsafe fn session_words(&self, session: *const u8) -> [u32; 4] {
+        // all but the third are single bytes, with whatever was there around them
+        std::array::from_fn(|i| word(session, CHECKED + i * 4) & if i == 2 { u32::MAX } else { 0xFF })
+    }
+
+    /// One of the players. Slow.
+    pub unsafe fn a_player(&mut self) -> Option<*const u8> {
+        self.list().iter().find(|c| c.player).map(|c| c.object.cast_const())
+    }
+
+    /// Adds a line to `text` for each character that `player`'s level has a
+    /// controller for.
+    pub unsafe fn describe(&self, player: *const u8, text: &mut String) {
+        let next = |object: *const u8, name| match object.is_null() {
+            true => std::ptr::null(),
+            false => self.variable(object, name).map_or(std::ptr::null(), |at| pointer(object, at)),
+        };
+        let mut controller = next(next(player, "Level"), "ControllerList");
+        // a list that loops is not followed for ever
+        for _ in 0..512 {
+            if controller.is_null() {
+                break;
+            }
+            let pawn = next(controller, "Pawn");
+            if !pawn.is_null() {
+                let read = |name| self.variable(pawn, name).map(|at| [0, 4, 8].map(|i| word(pawn, at + i)));
+                if let (Some(place), Some(turn)) = (read("Location"), read("Rotation")) {
+                    let name = String::from_utf8_lossy(self.text(word(pawn, NAME)));
+                    let health = self.variable(pawn, "Health").map_or(0, |at| word(pawn, at) as i32);
+                    let [x, y, z] = place.map(f32::from_bits);
+                    let [pitch, yaw, roll] = turn.map(|v| v as i32);
+                    let _ = std::fmt::Write::write_fmt(text, format_args!(" {name} at {x} {y} {z} turn {pitch} {yaw} {roll} health {health}\n"));
+                }
+            }
+            controller = next(controller, "nextController");
         }
     }
 

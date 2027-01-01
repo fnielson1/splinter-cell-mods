@@ -5,7 +5,7 @@
 //! loading. The other four are named for checksums it never takes, so SplinterAPI
 //! sends its own there: `shared` a setting, `resync` a copy of the game's state.
 
-use crate::{coop, coop_map, hooks, log, resync, shared, whistle, world};
+use crate::{coop, coop_map, hooks, log, resync, shared, trace, whistle, world};
 use splinter_api_sdk::signature;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -83,6 +83,7 @@ unsafe extern "thiscall" fn on_checksum(session: *mut c_void) -> u32 {
         return game(session);
     }
     let number = coop::frames().1;
+    trace::drawing();
     let chosen = coop_map::active();
     if chosen || resync::seeds_check(number) {
         seed(number.wrapping_mul(0x9E37_79B9) ^ 0x5A5A_5A5A);
@@ -149,6 +150,7 @@ unsafe extern "thiscall" fn on_send(session: *mut c_void, argument: *mut c_void)
     if !running {
         return;
     }
+    trace::sent(session, frame);
     let mut last = crate::lock(&LAST_SENT);
     // a frame sent again keeps its values: the other copy may have them already
     if (last.0, last.1) != (session as usize, frame) {
@@ -172,6 +174,9 @@ unsafe extern "thiscall" fn on_compare(session: *mut c_void, slot: u32) -> u8 {
         whistle::running(frame);
         if coop_map::active() {
             with_world(|world| unsafe { world::second::one_list(world) });
+        }
+        if same == 0 {
+            trace::failed(frame);
         }
         same = resync::compared(session, frame, same != 0) as u8;
         if same != 0 {
