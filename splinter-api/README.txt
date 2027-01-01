@@ -36,6 +36,14 @@ both PCs (an older version on the other PC then does not do it either):
   [coop]
   reseed=0
 
+From 1.24.10 how actors turn is no longer part of the check, while both players
+have it. One PC could turn a player a whole circle more or less than the other,
+which looks the same and ended the session. The game then no longer notices if
+players or guards face differently on the two PCs. To have it checked again, add
+to SplinterAPI.ini on both PCs:
+  [coop]
+  check_turns=1
+
 From 1.24.9, when the check fails, each PC writes what went into it in the last
 15 seconds or so to System\scripts\SplinterAPI-desync.log. The two players' files
 together show what differed. To turn it off, add to SplinterAPI.ini:
