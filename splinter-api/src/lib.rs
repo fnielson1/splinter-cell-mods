@@ -180,9 +180,8 @@ pub extern "system" fn InitializeASI() {
             sound_waits::install();
             outro::install();
         }
-        if files.ini_int("coop", "resync", 1) != 0 {
-            resync::start();
-        }
+        let coop = |key, default| files.ini_int("coop", key, default) != 0;
+        resync::start(coop("resync", 0), coop("reseed", 1), coop("moves", 1));
         if files.ini_int("coop", "whistle", 1) != 0 {
             whistle::install();
         }

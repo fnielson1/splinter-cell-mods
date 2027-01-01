@@ -452,8 +452,7 @@ pub struct Table {
     /// not move. Only on the game's thread.
     ///
     /// In co-op they are moved in both copies, a few frames later, so true says
-    /// only that the move was taken. False when the partner's copy cannot do it
-    /// or resyncing is off.
+    /// only that the move was taken. False when the partner's copy cannot do it.
     pub teleport: unsafe extern "system" fn(actor: u32, place: *const [f32; 3]) -> bool,
     // added in 1.13
     /// Only on the game's thread.

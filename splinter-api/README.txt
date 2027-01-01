@@ -29,20 +29,19 @@ fits on Hokkaido and Battery.
 1.2.0 uses for its port and adapter.
 1.24.1 numbers the two Seoul missions in the co-op list: SEOUL 1 and SEOUL 2.
 
-Fourth, from 1.9.0, when the two copies of a co-op game stop agreeing, the game
-tries to bring them back together instead of ending the session. Both copies take
-the host's random numbers, the position, facing and health of the players and
-guards, and how far each guard is along their patrol. It takes about 3 seconds,
-with a notice on screen, and characters may step back a little. While both players
-have this on, both copies also restart their random numbers at every check, so
-that things such as blinking no longer count as a difference. Nothing else is
-copied (alerts, doors, objects, inventory), so it does not always work: a guard that
-is out of place on one PC can still end the session. After 3 tries in a minute
-the game disconnects as before. Both players need SplinterAPI 1.9.0 or newer. To
-turn it off, add to System\scripts\SplinterAPI.ini on either PC:
+Fourth, while both players have 1.9.0 or newer, both copies restart their random
+numbers at every check, so that things such as blinking no longer count as a
+difference. To turn it off, from 1.24.8, add to System\scripts\SplinterAPI.ini on
+both PCs (an older version on the other PC then does not do it either):
   [coop]
-  resync=0
-Tested with two copies on one PC, not yet between two PCs.
+  reseed=0
+
+Resyncing, from 1.9.0, is off from 1.24.8 because it often failed. It tried to
+keep the session going after the copies stopped agreeing, by having both take the
+host's characters. To try it anyway, add to System\scripts\SplinterAPI.ini on
+both PCs:
+  [coop]
+  resync=1
 
 From 1.24.2 it also keeps the game from closing on a grab of a character that has no model
 yet, which teleporting next to one can lead to. That grab is not offered.
@@ -72,8 +71,11 @@ drawn, when both players have this version, so that sparks and flickering lights
 count for less.
 On such a map both players also have the same list of objectives and notes.
 Also from 1.20.0 a mod, or remote control, can move players and guards in co-op.
-Both copies move them at the same moment, so both players need this version and
-resyncing on.
+Both copies move them at the same moment, so both players need this version.
+To turn it off, from 1.24.8, add to System\scripts\SplinterAPI.ini on either PC:
+  [coop]
+  moves=0
+Moves also need both PCs to have the same reseed setting.
 
 For the Steam version of the game. Provides interface 1.15.
 
