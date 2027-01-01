@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "splinter-api"
-version = "1.24.7"
+version = "1.24.8"
 dependencies = [
  "minhook",
  "splinter-api-sdk",
