@@ -36,6 +36,12 @@ both PCs (an older version on the other PC then does not do it either):
   [coop]
   reseed=0
 
+From 1.24.9, when the check fails, each PC writes what went into it in the last
+15 seconds or so to System\scripts\SplinterAPI-desync.log. The two players' files
+together show what differed. To turn it off, add to SplinterAPI.ini:
+  [coop]
+  trace=0
+
 Resyncing, from 1.9.0, is off from 1.24.8 because it often failed. It tried to
 keep the session going after the copies stopped agreeing, by having both take the
 host's characters. To try it anyway, add to System\scripts\SplinterAPI.ini on
