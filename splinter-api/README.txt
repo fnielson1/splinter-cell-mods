@@ -44,6 +44,13 @@ to SplinterAPI.ini on both PCs:
   [coop]
   check_turns=1
 
+From 1.24.11, while both players have it, players and guards are kept facing the
+way they do on the host's PC: each frame carries two of them, so each is looked
+at about twice a second. Only their facing is kept, not where they are. To turn
+it off, add to SplinterAPI.ini on both PCs:
+  [coop]
+  rotation_sync=0
+
 From 1.24.9, when the check fails, each PC writes what went into it in the last
 15 seconds or so to System\scripts\SplinterAPI-desync.log. The two players' files
 together show what differed. To turn it off, add to SplinterAPI.ini:

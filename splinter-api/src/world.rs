@@ -458,14 +458,14 @@ impl World {
         self.list().iter().find(|c| c.player).map(|c| c.object.cast_const())
     }
 
-    /// Adds a line to `text` for each character that `player`'s level has a
-    /// controller for.
-    pub unsafe fn describe(&self, player: *const u8, text: &mut String) {
+    /// The characters that `player`'s level has a controller for.
+    unsafe fn controlled(&self, player: *const u8) -> Vec<*const u8> {
         let next = |object: *const u8, name| match object.is_null() {
             true => std::ptr::null(),
             false => self.variable(object, name).map_or(std::ptr::null(), |at| pointer(object, at)),
         };
         let mut controller = next(next(player, "Level"), "ControllerList");
+        let mut found = Vec::new();
         // a list that loops is not followed for ever
         for _ in 0..512 {
             if controller.is_null() {
@@ -473,16 +473,51 @@ impl World {
             }
             let pawn = next(controller, "Pawn");
             if !pawn.is_null() {
-                let read = |name| self.variable(pawn, name).map(|at| [0, 4, 8].map(|i| word(pawn, at + i)));
-                if let (Some(place), Some(turn)) = (read("Location"), read("Rotation")) {
-                    let name = String::from_utf8_lossy(self.text(word(pawn, NAME)));
-                    let health = self.variable(pawn, "Health").map_or(0, |at| word(pawn, at) as i32);
-                    let [x, y, z] = place.map(f32::from_bits);
-                    let [pitch, yaw, roll] = turn.map(|v| v as i32);
-                    let _ = std::fmt::Write::write_fmt(text, format_args!(" {name} at {x} {y} {z} turn {pitch} {yaw} {roll} health {health}\n"));
-                }
+                found.push(pawn);
             }
             controller = next(controller, "nextController");
+        }
+        found
+    }
+
+    /// The same, each with a short form of its name, in an order that both copies
+    /// of a co-op game share.
+    pub unsafe fn by_short_name(&self, player: *const u8) -> Vec<(u16, *const u8)> {
+        let mut found: Vec<(u16, *const u8)> = self
+            .controlled(player)
+            .into_iter()
+            .map(|pawn| (hash(self.text(word(pawn, NAME))) as u16, pawn))
+            .collect();
+        found.sort_by_key(|c| c.0);
+        found
+    }
+
+    /// Which way the character faces, of which 65536 make a turn.
+    pub unsafe fn yaw(&self, pawn: *const u8) -> Option<u16> {
+        self.variable(pawn, "Rotation").map(|at| word(pawn, at + 4) as u16)
+    }
+
+    /// Turns the character `by` that much.
+    pub unsafe fn turn(&self, pawn: *const u8, by: i16) {
+        if let Some(at) = self.variable(pawn, "Rotation") {
+            let mut turn = pawn.add(at).cast::<[i32; 3]>().read_unaligned();
+            turn[1] = turn[1].wrapping_add(by.into());
+            (self.set_rotation)(pawn.cast_mut(), &turn);
+        }
+    }
+
+    /// Adds a line to `text` for each character that `player`'s level has a
+    /// controller for.
+    pub unsafe fn describe(&self, player: *const u8, text: &mut String) {
+        for pawn in self.controlled(player) {
+            let read = |name| self.variable(pawn, name).map(|at| [0, 4, 8].map(|i| word(pawn, at + i)));
+            if let (Some(place), Some(turn)) = (read("Location"), read("Rotation")) {
+                let name = String::from_utf8_lossy(self.text(word(pawn, NAME)));
+                let health = self.variable(pawn, "Health").map_or(0, |at| word(pawn, at) as i32);
+                let [x, y, z] = place.map(f32::from_bits);
+                let [pitch, yaw, roll] = turn.map(|v| v as i32);
+                let _ = std::fmt::Write::write_fmt(text, format_args!(" {name} at {x} {y} {z} turn {pitch} {yaw} {roll} health {health}\n"));
+            }
         }
     }
 
