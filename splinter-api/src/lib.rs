@@ -16,6 +16,7 @@ mod coop;
 mod coop_map;
 mod moves;
 mod exports;
+mod facing;
 mod draw;
 mod frame;
 mod grab;
@@ -182,7 +183,7 @@ pub extern "system" fn InitializeASI() {
             outro::install();
         }
         let coop = |key, default| files.ini_int("coop", key, default) != 0;
-        resync::start(coop("resync", 0), coop("reseed", 1), coop("moves", 1), coop("check_turns", 0));
+        resync::start(coop("resync", 0), coop("reseed", 1), coop("moves", 1), coop("check_turns", 0), coop("rotation_sync", 1));
         if coop("trace", 1) {
             trace::start();
         }

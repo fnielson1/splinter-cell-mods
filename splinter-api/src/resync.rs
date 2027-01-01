@@ -11,6 +11,7 @@
 //! Every decision follows from the frame number and the values of that frame, so
 //! the two copies always make it alike.
 
+use crate::facing::{self, Facing};
 use crate::moves::{self, Moves};
 use crate::world::actors;
 use crate::{draw, frame, log, lock, world};
@@ -35,6 +36,12 @@ const EARLY: u32 = 0x5C5B_0002;
 /// and by one that only leaves out turns.
 const EARLY_NO_TURNS: u32 = 0x5C5B_0006;
 const NO_TURNS: u32 = 0x5C5B_0007;
+/// Sent in the third, in place of `moves::ABLE`, by a copy that keeps facing the
+/// same (see `facing`), and by one that does only that.
+const ABLE_FACING: u32 = 0x5C5B_0008;
+const FACING: u32 = 0x5C5B_0009;
+/// Sent in the first with a frame that carries facing in the other two.
+const FACES: u32 = 0x5C5B_000A;
 /// Frames from the failed check to the copy being taken.
 const CAPTURE: u32 = 4;
 /// Frames from the failed check to the first frame that carries the copy. The
@@ -190,6 +197,60 @@ struct State {
     moves: Moves,
     /// The last frame moves were taken from.
     moved: u32,
+    /// The same as `moves_from` for keeping facing the same.
+    facing_from: Option<u32>,
+    facing: Facing,
+    /// One of the players, to find the others from.
+    player: Option<usize>,
+    /// The last frame facing was taken from.
+    faced: u32,
+}
+
+impl State {
+    /// The characters, once one of the players has been found.
+    unsafe fn characters(&mut self, number: u32) -> Vec<(u16, *const u8)> {
+        let Some(world) = self.world.as_mut() else { return Vec::new() };
+        // looking through every object is too slow to do in each frame
+        if self.player.is_none() && number % 64 == 0 {
+            self.player = world.a_player().map(|p| p as usize);
+        }
+        self.player.map_or_else(Vec::new, |player| world.by_short_name(player as *const u8))
+    }
+
+    /// The words to send with frame `number` to keep facing the same.
+    unsafe fn faces(&mut self, number: u32) -> Option<[u32; 3]> {
+        let characters = self.characters(number);
+        let world = self.world.as_ref()?;
+        let mut words = [FACES, 0, 0];
+        for (word, at) in words[1..].iter_mut().zip(facing::pick(number, characters.len())) {
+            let (name, pawn) = characters[at];
+            *word = self.facing.send(number, name, world.yaw(pawn)?);
+        }
+        (!characters.is_empty()).then_some(words)
+    }
+
+    /// Turns to face as the host did in what it sent with frame `number`.
+    unsafe fn face(&mut self, number: u32, words: [u32; 2]) {
+        let characters = self.characters(number);
+        let Some(world) = self.world.as_ref() else { return };
+        for word in words {
+            let Some((name, by)) = self.facing.heard(number, word) else { continue };
+            if let Some(&(_, pawn)) = characters.iter().find(|c| c.0 == name) {
+                world.turn(pawn, by);
+                // a degree or more is worth telling of
+                if by.unsigned_abs() >= 182 {
+                    log(&format!("co-op: at frame {number} turned {name:04x} by {by} to face as on the host"));
+                }
+            }
+        }
+    }
+
+    /// Forgets what is known of the characters, which are about to be others.
+    fn new_characters(&mut self) {
+        self.facing = Facing::default();
+        self.player = None;
+        self.faced = 0;
+    }
 }
 
 /// None while resyncing is off.
@@ -205,13 +266,17 @@ static LEAD: AtomicU32 = AtomicU32::new(0);
 
 /// `recover` is whether to resync after a failed check instead of letting the
 /// game disconnect, `reseed` whether to seed the random numbers for every check,
-/// `moves` whether players and guards can be moved in co-op, and `check_turns`
-/// whether how actors turn stays part of the check.
-pub fn start(recover: bool, reseed: bool, moves: bool, check_turns: bool) {
+/// `moves` whether players and guards can be moved in co-op, `check_turns` whether
+/// how actors turn stays part of the check, and `faces` whether to keep them
+/// facing the same, which only a check without turns allows.
+pub fn start(recover: bool, reseed: bool, moves: bool, check_turns: bool, faces: bool) {
     match frame::hook().and_then(|()| world::World::find()) {
         Ok(world) => {
             let panel = draw::panel_create();
-            *lock(&STATE) = Some(State { resync: Resync::default(), recover, idle: idle(reseed, moves, !check_turns && frame::can_ignore_turns()), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, turns_from: None, moves: Moves::default(), moved: 0 });
+            *lock(&STATE) = Some(State { resync: Resync::default(), recover, idle: {
+                let no_turns = !check_turns && frame::can_ignore_turns();
+                idle(reseed, moves, no_turns, no_turns && faces)
+            }, facing_from: None, facing: Facing::default(), player: None, faced: 0, session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, turns_from: None, moves: Moves::default(), moved: 0 });
             if recover {
                 log("co-op: resyncs instead of disconnecting when both players can");
             }
@@ -258,9 +323,16 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         frame::ignore_turns(None);
         state.moves = Moves::default();
         state.moved = 0;
+        state.facing_from = None;
+        state.new_characters();
         notice(state.panel, false);
         PERTURB.store(NOTHING, Relaxed);
     }
+    // the game starts a mission over, counting again
+    if number < state.faced {
+        state.new_characters();
+    }
+    let facing = state.facing_from.is_some_and(|from| number >= from) && number != state.faced;
     let Some(world) = state.world.as_mut() else { return same };
     let perturb = PERTURB.load(Relaxed);
     if perturb == TOTAL {
@@ -279,7 +351,7 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         state.moved = 0;
     }
     let moving = state.moves_from.is_some_and(|from| number >= from) && number != state.moved;
-    let players = if !same || state.resync.running() || ask || moving {
+    let players = if !same || state.resync.running() || ask || moving || facing {
         let slots = SLOTS.map(|slot| frame::values(session, slot));
         slots[0]
             .iter()
@@ -299,6 +371,10 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         state.moves_from = can_move(&players).then_some(from);
         state.turns_from = ignoring_turns(&players).then_some(from);
         frame::ignore_turns(state.turns_from);
+        state.facing_from = keeping_facing(&players).then_some(from);
+        if state.facing_from.is_some() {
+            log(&format!("co-op: from frame {from} players and guards are kept facing as on the host"));
+        }
         if state.turns_from.is_some() {
             log(&format!("co-op: from frame {from} how actors turn is not part of the check"));
         }
@@ -315,13 +391,21 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         state.moves.interrupted();
     } else if moving {
         state.moved = number;
-        for (station, words) in by_station(&players) {
+        for (station, words) in by_station(&players).into_iter().filter(|p| p.1[0] != FACES) {
             if let Some((id, place)) = state.moves.heard(station, [words[1], words[2]]) {
                 let made = actors::teleport(id, place);
                 log(&format!("co-op: at frame {number} moved {id:08x} to {place:?}: {made}"));
             }
         }
     }
+    if facing && !state.resync.running() {
+        state.faced = number;
+        // the host's station is the lowest
+        if let Some(&(_, [FACES, a, b])) = by_station(&players).first() {
+            state.face(number, [a, b]);
+        }
+    }
+    let Some(world) = state.world.as_mut() else { return verdict };
     for event in events {
         match event {
             Event::Started => {
@@ -378,8 +462,13 @@ pub unsafe fn sending(session: *mut c_void, number: u32) {
 }
 
 /// What a copy with these settings sends when it has nothing else to.
-fn idle(reseed: bool, moves: bool, no_turns: bool) -> [u32; 3] {
-    let able = if moves { moves::ABLE } else { 0 };
+fn idle(reseed: bool, moves: bool, no_turns: bool, faces: bool) -> [u32; 3] {
+    let able = match (moves, faces) {
+        (true, false) => moves::ABLE,
+        (true, true) => ABLE_FACING,
+        (false, true) => FACING,
+        (false, false) => 0,
+    };
     let second = match (reseed, no_turns) {
         (true, false) => EARLY,
         (true, true) => EARLY_NO_TURNS,
@@ -391,7 +480,13 @@ fn idle(reseed: bool, moves: bool, no_turns: bool) -> [u32; 3] {
 
 /// Whether a player's copy knows how to resync.
 fn knows(first: u32) -> bool {
-    first == MARK || first == NO_RESEED
+    first == MARK || first == NO_RESEED || first == FACES
+}
+
+/// Whether every player sent that they keep facing the same. Only with turns out
+/// of the check, as turning one copy's characters would fail it.
+fn keeping_facing(players: &[Sent]) -> bool {
+    ignoring_turns(players) && players.iter().all(|p| p.1[2] == ABLE_FACING || p.1[2] == FACING)
 }
 
 /// Whether every player sent that they seed for every check.
@@ -425,21 +520,26 @@ fn by_station(players: &[Sent]) -> Vec<Sent> {
     each
 }
 
-/// Whether every player sent that they can make a move. They must also seed
-/// alike, since a copy from before 1.24.8 cannot tell that another does not.
+/// Whether every player sent that they can make a move. They must also seed and
+/// keep facing alike, since a copy from before cannot tell that another does not.
 fn can_move(players: &[Sent]) -> bool {
-    let Some(&(_, [first, ..])) = players.first() else { return false };
-    knows(first) && players.iter().all(|p| p.1[0] == first && p.1[2] == moves::ABLE)
+    let Some(&(_, [first, _, able])) = players.first() else { return false };
+    (able == moves::ABLE || able == ABLE_FACING) && knows(first) && players.iter().all(|p| p.1[0] == first && p.1[2] == able)
 }
 
 /// What to send with frame `number`, or None while resyncing is off.
 pub fn values(number: u32) -> Option<[u32; 3]> {
     lock(&STATE).as_mut().map(|state| {
         let ready = state.moves_from.is_some_and(|from| number >= from) && !state.resync.running();
-        match ready.then(|| state.moves.next()).flatten() {
-            Some([a, b]) => [state.idle[0], a, b],
-            None => state.resync.values(number).unwrap_or(state.idle),
+        if let Some([a, b]) = ready.then(|| state.moves.next()).flatten() {
+            return [state.idle[0], a, b];
         }
+        if let Some(words) = state.resync.values(number) {
+            return words;
+        }
+        let facing = state.facing_from.is_some_and(|from| number >= from) && !state.resync.running();
+        // SAFETY: frames are sent on the game's thread
+        facing.then(|| unsafe { state.faces(number) }).flatten().unwrap_or(state.idle)
     })
 }
 
@@ -498,7 +598,7 @@ mod tests {
                     self.total[i] = 0;
                 }
                 self.total[i] = self.total[i].wrapping_add(number);
-                let values = if self.able[i] { copy.values(number).unwrap_or(idle(true, true, false)) } else { [0; 3] };
+                let values = if self.able[i] { copy.values(number).unwrap_or(idle(true, true, false, false)) } else { [0; 3] };
                 frame[i] = ([HOST, JOINER][i], values);
             }
             // the totals travel with the frame
@@ -557,7 +657,7 @@ mod tests {
 
     #[test]
     fn seeds_before_the_draw_only_when_both_do() {
-        let new = idle(true, true, false);
+        let new = idle(true, true, false, false);
         assert_eq!(new, [MARK, EARLY, moves::ABLE]);
         assert!(seeding_early(&[(HOST, new), (JOINER, new)]));
         assert!(!seeding_early(&[(HOST, new), (JOINER, [MARK, 0, 0])]), "a joiner from before");
@@ -567,12 +667,12 @@ mod tests {
     #[test]
     fn seeding_and_moving_are_turned_off_apart() {
         let both = |a: [u32; 3], b: [u32; 3]| [(HOST, a), (JOINER, b)];
-        let on = idle(true, true, false);
+        let on = idle(true, true, false, false);
 
-        let still = idle(true, false, false);
+        let still = idle(true, false, false, false);
         assert!(seeding(&both(on, still)) && !can_move(&both(on, still)));
 
-        let unseeded = idle(false, true, false);
+        let unseeded = idle(false, true, false, false);
         assert!(can_move(&both(unseeded, unseeded)));
         assert!(!seeding(&both(unseeded, unseeded)) && !seeding_early(&both(unseeded, unseeded)));
         // an older copy sends what `on` does, and seeds without asking further
@@ -583,16 +683,34 @@ mod tests {
     #[test]
     fn turns_are_left_out_only_when_both_leave_them_out() {
         let both = |a: [u32; 3], b: [u32; 3]| [(HOST, a), (JOINER, b)];
-        let (keeps, leaves) = (idle(true, true, false), idle(true, true, true));
+        let (keeps, leaves) = (idle(true, true, false, false), idle(true, true, true, false));
         assert!(ignoring_turns(&both(leaves, leaves)) && seeding_early(&both(leaves, leaves)));
         assert!(seeding(&both(leaves, leaves)) && can_move(&both(leaves, leaves)));
         // also what a copy from before 1.24.10 sends
         assert!(!ignoring_turns(&both(leaves, keeps)) && !seeding_early(&both(leaves, keeps)));
 
-        let unseeded = idle(false, true, true);
+        let unseeded = idle(false, true, true, false);
         assert!(ignoring_turns(&both(unseeded, unseeded)) && ignoring_turns(&both(unseeded, leaves)));
         assert!(!seeding_early(&both(unseeded, unseeded)) && !seeding_early(&both(unseeded, leaves)));
         assert!(!ignoring_turns(&[]));
+    }
+
+    #[test]
+    fn facing_is_kept_only_when_both_do_and_turns_are_out_of_the_check() {
+        let both = |a: [u32; 3], b: [u32; 3]| [(HOST, a), (JOINER, b)];
+        let faces = idle(true, true, true, true);
+        assert!(keeping_facing(&both(faces, faces)) && can_move(&both(faces, faces)));
+        assert!(ignoring_turns(&both(faces, faces)) && seeding_early(&both(faces, faces)));
+
+        // what 1.24.10 sends: the check is as before, but nothing else is sent
+        let older = idle(true, true, true, false);
+        assert!(ignoring_turns(&both(faces, older)) && seeding_early(&both(faces, older)));
+        assert!(!keeping_facing(&both(faces, older)) && !can_move(&both(faces, older)));
+
+        let checked = idle(true, true, false, false);
+        assert!(!keeping_facing(&both(checked, checked)));
+        let unmoved = idle(true, false, true, true);
+        assert!(keeping_facing(&both(unmoved, faces)) && !can_move(&both(unmoved, faces)));
     }
 
     #[test]
