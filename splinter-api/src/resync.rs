@@ -1,7 +1,10 @@
-//! Keeps a co-op session going when the copies stop agreeing.
+//! Seeds both copies' shared random numbers at every check, moves players and
+//! guards in both (see `moves`), and can keep a co-op session going when the
+//! copies stop agreeing. Each has its own setting, and that last one is off unless
+//! asked for: it often fails.
 //!
 //! The game compares a running total with every frame and ends the session when it
-//! differs. When both players can, this instead has each copy send what it has
+//! differs. With it on for both players, each copy instead sends what it has
 //! (`world`) in the frame values the game does not use. Both take the host's at
 //! the same frame, reseed the random numbers they share and start the total again.
 //!
@@ -18,8 +21,12 @@ use std::sync::Mutex;
 
 /// The frame values used here.
 const SLOTS: [u32; 3] = [2, 3, 4];
-/// Sent in the first of them to say this copy can resync.
+/// Sent in the first of them to say this copy can resync, and seeds the random
+/// numbers anew for every check if the other does too.
 const MARK: u32 = 0x5C5B_0001;
+/// Sent there instead by a copy with that seeding turned off. One from before
+/// 1.24.8 does not know it, and so does none of this with such a copy.
+const NO_RESEED: u32 = 0x5C5B_0005;
 /// Sent in the second, while not resyncing, to say this copy also seeds the
 /// random numbers before the check draws one (see `frame`). A copy that does not
 /// send it must not be left to differ, so then neither does it.
@@ -117,7 +124,7 @@ impl Resync {
             return (true, events);
         }
         let others = host.is_some_and(|(station, _)| players.iter().any(|p| p.0 != station));
-        if !others || players.iter().any(|p| p.1[0] != MARK) {
+        if !others || players.iter().any(|p| !knows(p.1[0])) {
             return (false, events);
         }
         self.recent.retain(|&at| number - at < WINDOW);
@@ -137,13 +144,12 @@ impl Resync {
         }
     }
 
-    /// What to send with frame `number`.
-    pub fn values(&self, number: u32) -> [u32; 3] {
-        let chunk = self.running.as_ref().filter(|r| r.applied.is_none()).and_then(|running| {
+    /// The part of this copy's state to send with frame `number`, if any.
+    pub fn values(&self, number: u32) -> Option<[u32; 3]> {
+        self.running.as_ref().filter(|r| r.applied.is_none()).and_then(|running| {
             let at = number.checked_sub(running.failed + START)? as usize * 3;
             (at < running.out.len()).then(|| std::array::from_fn(|i| running.out.get(at + i).copied().unwrap_or(0)))
-        });
-        chunk.unwrap_or([MARK, EARLY, moves::ABLE])
+        })
     }
 
     /// Whether the total starts again with the checksum of frame `number`.
@@ -158,6 +164,10 @@ impl Resync {
 
 struct State {
     resync: Resync,
+    /// Whether a failed check starts a resync.
+    recover: bool,
+    /// What this copy sends when it has nothing else to (see `idle`).
+    idle: [u32; 3],
     session: usize,
     world: Option<world::World>,
     panel: u32,
@@ -187,14 +197,19 @@ const KEEP: u8 = 3;
 /// How far ahead of running a frame the game sends it.
 static LEAD: AtomicU32 = AtomicU32::new(0);
 
-pub fn start() {
+/// `recover` is whether to resync after a failed check instead of letting the
+/// game disconnect, `reseed` whether to seed the random numbers for every check,
+/// and `moves` whether players and guards can be moved in co-op.
+pub fn start(recover: bool, reseed: bool, moves: bool) {
     match frame::hook().and_then(|()| world::World::find()) {
         Ok(world) => {
             let panel = draw::panel_create();
-            *lock(&STATE) = Some(State { resync: Resync::default(), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, moves: Moves::default(), moved: 0 });
-            log("co-op: resyncs instead of disconnecting when both players can");
+            *lock(&STATE) = Some(State { resync: Resync::default(), recover, idle: idle(reseed, moves), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, moves: Moves::default(), moved: 0 });
+            if recover {
+                log("co-op: resyncs instead of disconnecting when both players can");
+            }
         }
-        Err(message) => log(&format!("co-op: cannot resync: {message}")),
+        Err(message) => log(&format!("co-op: cannot seed, move or resync: {message}")),
     }
 }
 
@@ -248,7 +263,7 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         PERTURB.store(NOTHING, Relaxed);
     }
     // only read when it can matter
-    let ask = state.reseed_from.is_none() && number % 64 == 0;
+    let ask = state.reseed_from.is_none() && state.moves_from.is_none() && number % 64 == 0;
     // the game starts a mission over, counting again
     if number < state.moved {
         state.moves.interrupted();
@@ -268,13 +283,19 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         Vec::new()
     };
     // both copies see the same values for a frame, so both start at the same one
-    if ask && players.iter().all(|p| p.1[0] == MARK) && players.iter().any(|p| p.0 != players[0].0) {
-        state.reseed_from = Some(number + 64);
-        state.early_from = seeding_early(&players).then_some(number + 64);
-        state.moves_from = can_move(&players).then_some(number + 64);
-        log(&format!("co-op: from frame {} every check has its own random numbers", number + 64));
+    if ask && players.iter().any(|p| p.0 != players[0].0) {
+        let from = number + 64;
+        state.reseed_from = seeding(&players).then_some(from);
+        state.early_from = seeding_early(&players).then_some(from);
+        state.moves_from = can_move(&players).then_some(from);
+        if state.reseed_from.is_some() {
+            log(&format!("co-op: from frame {from} every check has its own random numbers"));
+        }
     }
-    let (verdict, events) = state.resync.compared(number, same, &players);
+    let (verdict, events) = match state.recover {
+        true => state.resync.compared(number, same, &players),
+        false => (same, Vec::new()),
+    };
     if state.resync.running() {
         // the frames now carry the host's copy
         state.moves.interrupted();
@@ -342,6 +363,25 @@ pub unsafe fn sending(session: *mut c_void, number: u32) {
     }
 }
 
+/// What a copy with these settings sends when it has nothing else to.
+fn idle(reseed: bool, moves: bool) -> [u32; 3] {
+    let able = if moves { moves::ABLE } else { 0 };
+    match reseed {
+        true => [MARK, EARLY, able],
+        false => [NO_RESEED, 0, able],
+    }
+}
+
+/// Whether a player's copy knows how to resync.
+fn knows(first: u32) -> bool {
+    first == MARK || first == NO_RESEED
+}
+
+/// Whether every player sent that they seed for every check.
+fn seeding(players: &[Sent]) -> bool {
+    !players.is_empty() && players.iter().all(|p| p.1[0] == MARK)
+}
+
 /// Whether every player sent that they seed before the check's draw.
 fn seeding_early(players: &[Sent]) -> bool {
     !players.is_empty() && players.iter().all(|p| p.1[1] == EARLY)
@@ -361,9 +401,11 @@ fn by_station(players: &[Sent]) -> Vec<Sent> {
     each
 }
 
-/// Whether every player sent that they can make a move.
+/// Whether every player sent that they can make a move. They must also seed
+/// alike, since a copy from before 1.24.8 cannot tell that another does not.
 fn can_move(players: &[Sent]) -> bool {
-    !players.is_empty() && players.iter().all(|p| p.1[2] == moves::ABLE)
+    let Some(&(_, [first, ..])) = players.first() else { return false };
+    knows(first) && players.iter().all(|p| p.1[0] == first && p.1[2] == moves::ABLE)
 }
 
 /// What to send with frame `number`, or None while resyncing is off.
@@ -371,8 +413,8 @@ pub fn values(number: u32) -> Option<[u32; 3]> {
     lock(&STATE).as_mut().map(|state| {
         let ready = state.moves_from.is_some_and(|from| number >= from) && !state.resync.running();
         match ready.then(|| state.moves.next()).flatten() {
-            Some([a, b]) => [MARK, a, b],
-            None => state.resync.values(number),
+            Some([a, b]) => [state.idle[0], a, b],
+            None => state.resync.values(number).unwrap_or(state.idle),
         }
     })
 }
@@ -432,7 +474,7 @@ mod tests {
                     self.total[i] = 0;
                 }
                 self.total[i] = self.total[i].wrapping_add(number);
-                let values = if self.able[i] { copy.values(number) } else { [0; 3] };
+                let values = if self.able[i] { copy.values(number).unwrap_or(idle(true, true)) } else { [0; 3] };
                 frame[i] = ([HOST, JOINER][i], values);
             }
             // the totals travel with the frame
@@ -491,11 +533,27 @@ mod tests {
 
     #[test]
     fn seeds_before_the_draw_only_when_both_do() {
-        let new = Resync::default().values(1);
+        let new = idle(true, true);
         assert_eq!(new, [MARK, EARLY, moves::ABLE]);
         assert!(seeding_early(&[(HOST, new), (JOINER, new)]));
         assert!(!seeding_early(&[(HOST, new), (JOINER, [MARK, 0, 0])]), "a joiner from before");
         assert!(!seeding_early(&[]));
+    }
+
+    #[test]
+    fn seeding_and_moving_are_turned_off_apart() {
+        let both = |a: [u32; 3], b: [u32; 3]| [(HOST, a), (JOINER, b)];
+        let on = idle(true, true);
+
+        let still = idle(true, false);
+        assert!(seeding(&both(on, still)) && !can_move(&both(on, still)));
+
+        let unseeded = idle(false, true);
+        assert!(can_move(&both(unseeded, unseeded)));
+        assert!(!seeding(&both(unseeded, unseeded)) && !seeding_early(&both(unseeded, unseeded)));
+        // an older copy sends what `on` does, and seeds without asking further
+        assert!(!seeding(&both(on, unseeded)) && !can_move(&both(on, unseeded)));
+        assert!(!can_move(&[]));
     }
 
     #[test]
@@ -504,7 +562,7 @@ mod tests {
         game.run_for(100);
         game.copies[0].compared(101, false, &[(HOST, [MARK, 0, 0]), (JOINER, [MARK, 0, 0])]);
         game.copies[0].captured(snapshot(0, 0));
-        assert_eq!(game.copies[0].values(101 + START), [2, 1, 0]);
+        assert_eq!(game.copies[0].values(101 + START), Some([2, 1, 0]));
     }
 
     #[test]
