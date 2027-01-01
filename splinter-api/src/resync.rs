@@ -31,6 +31,10 @@ const NO_RESEED: u32 = 0x5C5B_0005;
 /// random numbers before the check draws one (see `frame`). A copy that does not
 /// send it must not be left to differ, so then neither does it.
 const EARLY: u32 = 0x5C5B_0002;
+/// Sent there instead by a copy that does that and leaves turns out of the check,
+/// and by one that only leaves out turns.
+const EARLY_NO_TURNS: u32 = 0x5C5B_0006;
+const NO_TURNS: u32 = 0x5C5B_0007;
 /// Frames from the failed check to the copy being taken.
 const CAPTURE: u32 = 4;
 /// Frames from the failed check to the first frame that carries the copy. The
@@ -181,6 +185,8 @@ struct State {
     early_from: Option<u32>,
     /// The same for moving players and guards (see `moves`).
     moves_from: Option<u32>,
+    /// The same for leaving turns out of the check.
+    turns_from: Option<u32>,
     moves: Moves,
     /// The last frame moves were taken from.
     moved: u32,
@@ -199,12 +205,13 @@ static LEAD: AtomicU32 = AtomicU32::new(0);
 
 /// `recover` is whether to resync after a failed check instead of letting the
 /// game disconnect, `reseed` whether to seed the random numbers for every check,
-/// and `moves` whether players and guards can be moved in co-op.
-pub fn start(recover: bool, reseed: bool, moves: bool) {
+/// `moves` whether players and guards can be moved in co-op, and `check_turns`
+/// whether how actors turn stays part of the check.
+pub fn start(recover: bool, reseed: bool, moves: bool, check_turns: bool) {
     match frame::hook().and_then(|()| world::World::find()) {
         Ok(world) => {
             let panel = draw::panel_create();
-            *lock(&STATE) = Some(State { resync: Resync::default(), recover, idle: idle(reseed, moves), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, moves: Moves::default(), moved: 0 });
+            *lock(&STATE) = Some(State { resync: Resync::default(), recover, idle: idle(reseed, moves, !check_turns && frame::can_ignore_turns()), session: 0, world: Some(world), panel, rebased: 0, reseed_from: None, reseeded: 0, early_from: None, moves_from: None, turns_from: None, moves: Moves::default(), moved: 0 });
             if recover {
                 log("co-op: resyncs instead of disconnecting when both players can");
             }
@@ -247,6 +254,8 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         state.reseeded = 0;
         state.early_from = None;
         state.moves_from = None;
+        state.turns_from = None;
+        frame::ignore_turns(None);
         state.moves = Moves::default();
         state.moved = 0;
         notice(state.panel, false);
@@ -263,7 +272,7 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         PERTURB.store(NOTHING, Relaxed);
     }
     // only read when it can matter
-    let ask = state.reseed_from.is_none() && state.moves_from.is_none() && number % 64 == 0;
+    let ask = state.reseed_from.is_none() && state.moves_from.is_none() && state.turns_from.is_none() && number % 64 == 0;
     // the game starts a mission over, counting again
     if number < state.moved {
         state.moves.interrupted();
@@ -288,6 +297,11 @@ pub unsafe fn compared(session: *mut c_void, number: u32, same: bool) -> bool {
         state.reseed_from = seeding(&players).then_some(from);
         state.early_from = seeding_early(&players).then_some(from);
         state.moves_from = can_move(&players).then_some(from);
+        state.turns_from = ignoring_turns(&players).then_some(from);
+        frame::ignore_turns(state.turns_from);
+        if state.turns_from.is_some() {
+            log(&format!("co-op: from frame {from} how actors turn is not part of the check"));
+        }
         if state.reseed_from.is_some() {
             log(&format!("co-op: from frame {from} every check has its own random numbers"));
         }
@@ -364,12 +378,15 @@ pub unsafe fn sending(session: *mut c_void, number: u32) {
 }
 
 /// What a copy with these settings sends when it has nothing else to.
-fn idle(reseed: bool, moves: bool) -> [u32; 3] {
+fn idle(reseed: bool, moves: bool, no_turns: bool) -> [u32; 3] {
     let able = if moves { moves::ABLE } else { 0 };
-    match reseed {
-        true => [MARK, EARLY, able],
-        false => [NO_RESEED, 0, able],
-    }
+    let second = match (reseed, no_turns) {
+        (true, false) => EARLY,
+        (true, true) => EARLY_NO_TURNS,
+        (false, true) => NO_TURNS,
+        (false, false) => 0,
+    };
+    [if reseed { MARK } else { NO_RESEED }, second, able]
 }
 
 /// Whether a player's copy knows how to resync.
@@ -382,9 +399,16 @@ fn seeding(players: &[Sent]) -> bool {
     !players.is_empty() && players.iter().all(|p| p.1[0] == MARK)
 }
 
-/// Whether every player sent that they seed before the check's draw.
+/// Whether every player sent that they seed before the check's draw. They must
+/// send alike: a copy from before 1.24.10 only knows `EARLY`.
 fn seeding_early(players: &[Sent]) -> bool {
-    !players.is_empty() && players.iter().all(|p| p.1[1] == EARLY)
+    let Some(&(_, [_, second, _])) = players.first() else { return false };
+    (second == EARLY || second == EARLY_NO_TURNS) && players.iter().all(|p| p.1[1] == second)
+}
+
+/// Whether every player sent that they leave turns out of the check.
+fn ignoring_turns(players: &[Sent]) -> bool {
+    !players.is_empty() && players.iter().all(|p| knows(p.1[0]) && (p.1[1] == EARLY_NO_TURNS || p.1[1] == NO_TURNS))
 }
 
 /// Whether the random numbers are to be seeded before the check of frame
@@ -474,7 +498,7 @@ mod tests {
                     self.total[i] = 0;
                 }
                 self.total[i] = self.total[i].wrapping_add(number);
-                let values = if self.able[i] { copy.values(number).unwrap_or(idle(true, true)) } else { [0; 3] };
+                let values = if self.able[i] { copy.values(number).unwrap_or(idle(true, true, false)) } else { [0; 3] };
                 frame[i] = ([HOST, JOINER][i], values);
             }
             // the totals travel with the frame
@@ -533,7 +557,7 @@ mod tests {
 
     #[test]
     fn seeds_before_the_draw_only_when_both_do() {
-        let new = idle(true, true);
+        let new = idle(true, true, false);
         assert_eq!(new, [MARK, EARLY, moves::ABLE]);
         assert!(seeding_early(&[(HOST, new), (JOINER, new)]));
         assert!(!seeding_early(&[(HOST, new), (JOINER, [MARK, 0, 0])]), "a joiner from before");
@@ -543,17 +567,32 @@ mod tests {
     #[test]
     fn seeding_and_moving_are_turned_off_apart() {
         let both = |a: [u32; 3], b: [u32; 3]| [(HOST, a), (JOINER, b)];
-        let on = idle(true, true);
+        let on = idle(true, true, false);
 
-        let still = idle(true, false);
+        let still = idle(true, false, false);
         assert!(seeding(&both(on, still)) && !can_move(&both(on, still)));
 
-        let unseeded = idle(false, true);
+        let unseeded = idle(false, true, false);
         assert!(can_move(&both(unseeded, unseeded)));
         assert!(!seeding(&both(unseeded, unseeded)) && !seeding_early(&both(unseeded, unseeded)));
         // an older copy sends what `on` does, and seeds without asking further
         assert!(!seeding(&both(on, unseeded)) && !can_move(&both(on, unseeded)));
         assert!(!can_move(&[]));
+    }
+
+    #[test]
+    fn turns_are_left_out_only_when_both_leave_them_out() {
+        let both = |a: [u32; 3], b: [u32; 3]| [(HOST, a), (JOINER, b)];
+        let (keeps, leaves) = (idle(true, true, false), idle(true, true, true));
+        assert!(ignoring_turns(&both(leaves, leaves)) && seeding_early(&both(leaves, leaves)));
+        assert!(seeding(&both(leaves, leaves)) && can_move(&both(leaves, leaves)));
+        // also what a copy from before 1.24.10 sends
+        assert!(!ignoring_turns(&both(leaves, keeps)) && !seeding_early(&both(leaves, keeps)));
+
+        let unseeded = idle(false, true, true);
+        assert!(ignoring_turns(&both(unseeded, unseeded)) && ignoring_turns(&both(unseeded, leaves)));
+        assert!(!seeding_early(&both(unseeded, unseeded)) && !seeding_early(&both(unseeded, leaves)));
+        assert!(!ignoring_turns(&[]));
     }
 
     #[test]

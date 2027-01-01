@@ -428,6 +428,11 @@ impl World {
         }
     }
 
+    /// Where the game keeps that sum.
+    pub fn turns_at(&self) -> usize {
+        self.turns as usize
+    }
+
     /// The running sum of how actors have turned.
     pub unsafe fn turns(&self) -> u32 {
         self.turns.read_unaligned()

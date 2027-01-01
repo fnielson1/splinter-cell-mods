@@ -8,7 +8,7 @@
 use crate::{coop, coop_map, hooks, log, resync, shared, trace, whistle, world};
 use splinter_api_sdk::signature;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 
 /// Compares one of the frame's values between the players, true when they match.
@@ -22,6 +22,9 @@ const WRITE: &str = "8b 44 24 04 83 f8 05 56 8b f1 0f 87 ?? ?? ?? ?? ff 24 85 ??
 
 /// Makes a frame's checksum, drawing one of the shared random numbers for it.
 const CHECKSUM: &str = "83 ec 18 56 8b f1 8a 86 92 0a 00 00 84 c0 0f 84 ?? ?? 00 00 8b 86 8c 0a 00 00";
+/// Adds what it is given to the total the check compares, and puts it with the
+/// values being sent. Used each frame for the sum of how actors have turned.
+const ADD: &str = "83 ec 08 53 8b 5c 24 14 8b 03 56 57 8b f9 50 8d 44 24 10 8d b7 0c 0b 00 00 50 8b ce e8";
 /// The game's check that the copies agree.
 const CHECK: u32 = 5;
 /// The local player's part of the object `COMPARE` and `SEND` are called on.
@@ -37,12 +40,18 @@ type CompareFn = unsafe extern "thiscall" fn(*mut c_void, u32) -> u8;
 type ReadFn = unsafe extern "thiscall" fn(*const c_void, *mut u32, u32) -> *mut u32;
 type SendFn = unsafe extern "thiscall" fn(*mut c_void, *mut c_void);
 type WriteFn = unsafe extern "thiscall" fn(*mut c_void, u32, *const u32);
+type AddFn = unsafe extern "thiscall" fn(*mut c_void, u32, *const u32);
 
 static CHECKSUMMED: AtomicUsize = AtomicUsize::new(0);
 static COMPARED: AtomicUsize = AtomicUsize::new(0);
 static READ_VALUE: AtomicUsize = AtomicUsize::new(0);
 static SENT: AtomicUsize = AtomicUsize::new(0);
 static WRITE_VALUE: AtomicUsize = AtomicUsize::new(0);
+static ADDED: AtomicUsize = AtomicUsize::new(0);
+/// Where the game keeps the sum of turns. 0 while it cannot be left out.
+static TURNS: AtomicUsize = AtomicUsize::new(0);
+/// The frame from which turns are left out of the check.
+static NO_TURNS_FROM: AtomicU32 = AtomicU32::new(u32::MAX);
 
 /// The players' stations and values, while they are being collected.
 static COLLECTED: Mutex<Option<Vec<(u32, u32)>>> = Mutex::new(None);
@@ -70,7 +79,34 @@ unsafe fn install() -> Result<(), String> {
         Ok(checksum) if hooks::create_at(checksum, on_checksum as *const (), &CHECKSUMMED) && hooks::enable() => {}
         _ => log("co-op: the check's random number is left as it is"),
     }
+    let turns = world::World::find().map(|world| world.turns_at());
+    match turns.and_then(|at| signature::locate(ADD).map(|add| (at, add))) {
+        Ok((at, add)) if hooks::create_at(add, on_add as *const (), &ADDED) && hooks::enable() => TURNS.store(at, Relaxed),
+        _ => log("co-op: how actors turn stays in the check"),
+    }
     ok.then_some(()).ok_or_else(|| "the hook failed".into())
+}
+
+/// Whether this copy can leave turns out of the check.
+pub fn can_ignore_turns() -> bool {
+    TURNS.load(Relaxed) != 0
+}
+
+/// Leaves how actors have turned out of the check from frame `from`, or never.
+/// Both copies must do it from the same frame.
+pub fn ignore_turns(from: Option<u32>) {
+    NO_TURNS_FROM.store(from.unwrap_or(u32::MAX), Relaxed);
+}
+
+/// A copy may turn a player a whole circle more or less than the other does, or
+/// by a hair, which looks the same and adds up differently.
+unsafe extern "thiscall" fn on_add(session: *mut c_void, first: u32, value: *const u32) {
+    let game: AddFn = std::mem::transmute(ADDED.load(Relaxed));
+    let left_out = value as usize == TURNS.load(Relaxed)
+        && coop::in_coop()
+        && coop::frames().0 >= NO_TURNS_FROM.load(Relaxed);
+    let nothing = 0;
+    game(session, first, if left_out { &nothing } else { value })
 }
 
 /// How often a copy has drawn a shared random number depends on what its player
