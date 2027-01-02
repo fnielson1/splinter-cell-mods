@@ -51,6 +51,20 @@ it off, add to SplinterAPI.ini on both PCs:
   [coop]
   rotation_sync=0
 
+From 1.25.0, while both players have it and rotation_sync (so not with
+check_turns=1), the host's PC also sends where every guard is, about ten times a
+second, and the other PC moves its guards there, a little in each frame so that
+it does not show, and at once only
+when they are far off. Their health follows too while they are alive on both.
+Knocked out, held and carried guards are left alone. It does not copy what a
+guard is doing, such as drawing a gun or shooting; SplinterAPI.log says when that
+differs. About once a minute SplinterAPI.log says how long this takes and how
+often guards were moved. It uses UDP ports 10500 above the game's (below, for a
+game port from 32768 up). This is new: if guards jump or slide about, turn it off
+in System\scripts\SplinterAPI.ini on both PCs:
+  [coop]
+  guard_sync=0
+
 From 1.24.9, when the check fails, each PC writes what went into it in the last
 15 seconds or so to System\scripts\SplinterAPI-desync.log. The two players' files
 together show what differed. To turn it off, add to SplinterAPI.ini:

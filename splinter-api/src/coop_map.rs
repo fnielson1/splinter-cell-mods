@@ -219,7 +219,7 @@ unsafe extern "thiscall" fn on_map_name(object: *const u8, frame: *mut c_void, r
 }
 
 /// The port for our messages that goes with a port of the game's.
-fn side(port: u16) -> u16 {
+pub(crate) fn side(port: u16) -> u16 {
     if port >= 32_768 { port - SHIFT } else { port + SHIFT }
 }
 

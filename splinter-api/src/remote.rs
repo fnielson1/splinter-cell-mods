@@ -33,6 +33,8 @@ enum Command {
     Status,
     Tree,
     World,
+    Props(String),
+    Nudge(u32, [f32; 3]),
     Area(Wanted),
     Light([f32; 3]),
     Down(Key),
@@ -137,6 +139,7 @@ fn parse(line: &str) -> Result<Command, String> {
         ("status", []) => Command::Status,
         ("tree", []) => Command::Tree,
         ("world", []) => Command::World,
+        ("props", [name]) => Command::Props((*name).into()),
         ("light", [x, y, z]) => {
             let number = |word: &str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
             Command::Light([number(x)?, number(y)?, number(z)?])
@@ -160,6 +163,12 @@ fn parse(line: &str) -> Result<Command, String> {
             let number = |word: &str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
             let id = id.parse().map_err(|_| format!("'{id}' is not an id"))?;
             Command::Teleport(id, [number(x)?, number(y)?, number(z)?])
+        }
+        // in this copy only, to test keeping guards in place
+        ("nudge", [id, x, y, z]) => {
+            let number = |word: &str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
+            let id = id.parse().map_err(|_| format!("'{id}' is not an id"))?;
+            Command::Nudge(id, [number(x)?, number(y)?, number(z)?])
         }
         ("desync", [what]) => Command::Desync((*what).into()),
         _ => return Err(format!("unknown command '{line}'")),
@@ -455,7 +464,13 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
             return Ok(crate::screen::tree());
         }
         Command::World => return world(),
+        Command::Props(name) => return props(name),
         Command::Teleport(id, place) => return teleport(id, place),
+        Command::Nudge(id, place) => {
+            let (tell, told) = sync_channel(1);
+            crate::lock(&NUDGE_WANTED).push((id, place, tell));
+            return told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?;
+        }
         Command::Light(point) => return light(point),
         Command::Area(wanted) => return area(wanted),
         Command::Job(goal, ms) => {
@@ -554,6 +569,18 @@ fn teleport(id: u32, place: [f32; 3]) -> Answer {
     told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
 }
 
+/// Who waits for the variables of an object.
+static PROPS_WANTED: Mutex<Vec<(String, SyncSender<Answer>)>> = Mutex::new(Vec::new());
+
+fn props(name: String) -> Answer {
+    let (tell, told) = sync_channel(1);
+    crate::lock(&PROPS_WANTED).push((name, tell));
+    told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?
+}
+
+/// Who waits for someone to be moved in this copy only.
+static NUDGE_WANTED: Mutex<Vec<(u32, [f32; 3], SyncSender<Answer>)>> = Mutex::new(Vec::new());
+
 /// Who waits to be told of the level.
 static WORLD_WANTED: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
 
@@ -562,6 +589,15 @@ extern "system" fn tell_world() {
     for (id, place, told) in std::mem::take(&mut *crate::lock(&TELEPORT_WANTED)) {
         let moved = unsafe { crate::moves::teleport(id, place) };
         let _ = told.send(moved.then(String::new).ok_or_else(|| "no player or guard with that id could be moved".into()));
+    }
+    for (id, place, told) in std::mem::take(&mut *crate::lock(&NUDGE_WANTED)) {
+        let made = unsafe { actors::teleport(id, place) };
+        let _ = told.send(Ok(format!("{made}")));
+    }
+    for (name, told) in std::mem::take(&mut *crate::lock(&PROPS_WANTED)) {
+        let found = crate::world::World::find().and_then(|world| unsafe { world.properties(&name) });
+        // a reply is one line
+        let _ = told.send(found.map(|text| text.replace('\n', "\u{1f}")));
     }
     for (point, told) in std::mem::take(&mut *crate::lock(&LIGHT_WANTED)) {
         let light = unsafe { actors::light_at(point) };

@@ -45,7 +45,13 @@ pub struct Text {
 /// Stands in for the frame's log output, which nothing should reach.
 unsafe extern "thiscall" fn quiet(_: *const c_void, _: *const u16, _: i32) {}
 
+/// Looked for once, as that takes about a millisecond.
 unsafe fn table() -> Result<*const usize, String> {
+    static TABLE_AT: std::sync::OnceLock<Result<usize, String>> = std::sync::OnceLock::new();
+    TABLE_AT.get_or_init(|| find_table().map(|at| at as usize)).clone().map(|at| at as *const usize)
+}
+
+unsafe fn find_table() -> Result<*const usize, String> {
     let pattern = signature::parse(TABLE.0);
     let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) as *const u8;
     let code = signature::code_section(module).ok_or("the game has no .text section")?;
