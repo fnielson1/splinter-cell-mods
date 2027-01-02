@@ -5,14 +5,18 @@
 #   .\tools\start-coop.ps1
 #   .\tools\start-coop.ps1 -Mission 'SEOUL 3'
 #   .\tools\start-coop.ps1 -Background    leaves the focus and the mouse alone
+#   .\tools\start-coop.ps1 -Background -JoinNormal   the same, but the joiner can be played
+#   .\tools\start-coop.ps1 -Ping 60-200   a connection with a wandering ping
+#   .\tools\start-coop.ps1 -Loss 3 -Reorder 5   one that loses and shuffles packets
 #
 # Both copies use the current profile, and nobody else on the network may be
 # hosting a game with its name.
-param([string]$Mission = 'PANAMA', [switch]$Background)
+param([string]$Mission = 'PANAMA', [switch]$Background, [switch]$JoinNormal, [string]$Ping, [int]$Loss, [int]$Reorder,
+    [int]$HostShader, [int]$JoinShader)
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSScriptRoot\GameDriver.psm1"
 
-$ids = @(& "$PSScriptRoot\start-two.ps1" -Background:$Background | Where-Object { $_ -match '^\d+$' })
+$ids = @(& "$PSScriptRoot\start-two.ps1" -Background:$Background -JoinNormal:$JoinNormal -Ping $Ping -Loss $Loss -Reorder $Reorder -HostShader $HostShader -JoinShader $JoinShader | Where-Object { $_ -match '^\d+$' })
 $hostGame = Connect-Game -Id $ids[0]
 $joinGame = Connect-Game -Id $ids[1]
 try {

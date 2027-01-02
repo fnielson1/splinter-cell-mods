@@ -5,7 +5,7 @@
 //! loading. The other four are named for checksums it never takes, so SplinterAPI
 //! sends its own there: `shared` a setting, `resync` a copy of the game's state.
 
-use crate::{coop, coop_map, hooks, log, resync, shared, trace, whistle, world};
+use crate::{coop, coop_map, hooks, log, resync, shared, snapshot, trace, whistle, world};
 use splinter_api_sdk::signature;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -187,6 +187,7 @@ unsafe extern "thiscall" fn on_send(session: *mut c_void, argument: *mut c_void)
         return;
     }
     trace::sent(session, frame);
+    snapshot::sent(session, frame);
     let mut last = crate::lock(&LAST_SENT);
     // a frame sent again keeps its values: the other copy may have them already
     if (last.0, last.1) != (session as usize, frame) {
