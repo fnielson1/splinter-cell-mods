@@ -38,7 +38,7 @@ INVULNERABILITY is the game's own invincibility flag. Bullets, explosions,
 electricity, long falls and drops out of the level leave your health as it is.
 It does not bring back health you have lost or get a fallen player up, and a
 mission can still fail for other reasons, such as alarms or a death you were to
-prevent. In co-op both players need Cheats 1.4.0 and SplinterAPI 1.21.0 or
+prevent. From 1.5.0, F11 ticks and unticks the box without opening the settings. In co-op both players need Cheats 1.4.0 and SplinterAPI 1.21.0 or
 newer. With them on one PC only, both cheats stay off in co-op.
 
 In co-op the host's box counts and covers both players. The box of the player

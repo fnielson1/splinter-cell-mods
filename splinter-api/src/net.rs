@@ -1,7 +1,7 @@
 //! Hooks on Windows' network functions: tells mods who the game talks to and
 //! lets them redirect it.
 
-use crate::{coop_map, hooks, lock, log, Callbacks};
+use crate::{coop_map, hooks, lock, log, ping, Callbacks};
 use splinter_api_sdk::*;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -12,6 +12,7 @@ use std::os::windows::io::AsRawSocket;
 use std::ptr::null;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, Once};
+use windows_sys::Win32::System::Threading::SetEvent;
 use windows_sys::Win32::Networking::WinSock::{
     WSAGetLastError, WSASetLastError, AF_INET, AF_INET6, SOCKADDR, SOCKADDR_IN, SOCKADDR_IN6,
 };
@@ -206,10 +207,17 @@ unsafe extern "system" fn send_to(s: usize, buf: Ptr, len: i32, flags: i32, to: 
     for copy in &copies {
         f(s, buf, len, flags, pointer(copy), ADDRESS_SIZE);
     }
-    match &replace {
-        Some(target) => f(s, buf, len, flags, pointer(target), ADDRESS_SIZE),
-        None => f(s, buf, len, flags, to, to_len),
+    let (to, to_len) = replace.as_ref().map_or((to, to_len), |target| (pointer(target), ADDRESS_SIZE));
+    if ping::wanted() && len >= 0 && !buf.is_null() {
+        let data = std::slice::from_raw_parts(buf.cast::<u8>(), len as usize).to_vec();
+        let address = copied(to, to_len);
+        ping::later(move || unsafe {
+            let (to, to_len) = as_address(&address);
+            f(s, data.as_ptr().cast(), data.len() as i32, flags, to, to_len);
+        });
+        return len;
     }
+    f(s, buf, len, flags, to, to_len)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -222,10 +230,77 @@ unsafe extern "system" fn wsa_send_to(s: usize, bufs: Ptr, n: u32, sent: *mut u3
         let mut ignored = 0;
         f(s, bufs, n, &mut ignored, flags, pointer(copy), ADDRESS_SIZE, null(), null());
     }
-    match &replace {
-        Some(target) => f(s, bufs, n, sent, flags, pointer(target), ADDRESS_SIZE, ov, done),
-        None => f(s, bufs, n, sent, flags, to, to_len, ov, done),
+    let (to, to_len) = replace.as_ref().map_or((to, to_len), |target| (pointer(target), ADDRESS_SIZE));
+    // a completion routine cannot be called for the game from another thread
+    if ping::wanted() && done.is_null() && !bufs.is_null() {
+        return held(f, s, bufs, n, sent, flags, to, to_len, ov);
     }
+    f(s, bufs, n, sent, flags, to, to_len, ov, done)
+}
+
+#[repr(C)]
+struct Buffer {
+    len: u32,
+    data: *const u8,
+}
+
+#[repr(C)]
+struct Overlapped {
+    status: usize,
+    transferred: usize,
+    offset: u64,
+    event: usize,
+}
+
+/// The bytes of a socket address, to keep after the caller has gone on.
+unsafe fn copied(to: *const SOCKADDR, len: i32) -> Vec<u8> {
+    if to.is_null() || len <= 0 {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(to.cast::<u8>(), len as usize).to_vec()
+}
+
+fn as_address(bytes: &[u8]) -> (*const SOCKADDR, i32) {
+    if bytes.is_empty() {
+        (null(), 0)
+    } else {
+        (bytes.as_ptr().cast(), bytes.len() as i32)
+    }
+}
+
+/// `WSASendTo` for a test ping: the packet is copied and sent later, and the
+/// game is told now that it has gone.
+#[allow(clippy::too_many_arguments)]
+unsafe fn held(f: WsaSendTo, s: usize, bufs: Ptr, n: u32, sent: *mut u32, flags: u32, to: *const SOCKADDR, to_len: i32, ov: Ptr) -> i32 {
+    let mut data = Vec::new();
+    for b in std::slice::from_raw_parts(bufs.cast::<Buffer>(), n as usize) {
+        data.extend_from_slice(std::slice::from_raw_parts(b.data, b.len as usize));
+    }
+    let len = data.len();
+    let address = copied(to, to_len);
+    static TOLD: Once = Once::new();
+    TOLD.call_once(|| log(&format!("ping: the game sends {} overlapped", if ov.is_null() { "without" } else { "with" })));
+    ping::later(move || unsafe {
+        let buffer = Buffer { len: data.len() as u32, data: data.as_ptr() };
+        let (to, to_len) = as_address(&address);
+        let mut gone = 0;
+        let whole = &buffer as *const Buffer as Ptr;
+        f(s, whole, 1, &mut gone, flags, to, to_len, null(), null());
+    });
+    if !sent.is_null() {
+        *sent = len as u32;
+    }
+    if !ov.is_null() {
+        let ov = &mut *(ov as *mut Overlapped);
+        ov.status = 0;
+        ov.transferred = len;
+        // the lowest bit asks for no completion packet, and is not the handle
+        if ov.event & !1 != 0 {
+            SetEvent((ov.event & !1) as _);
+        }
+    }
+    WSASetLastError(0);
+    0
 }
 
 unsafe extern "system" fn connect(s: usize, to: *const SOCKADDR, to_len: i32) -> i32 {
@@ -280,7 +355,7 @@ unsafe extern "system" fn overlapped_result(s: usize, ov: Ptr, transferred: *mut
 
 pub unsafe fn install() {
     static INSTALLED: Once = Once::new();
-    if !MODS.any() && !coop_map::wanted() {
+    if !MODS.any() && !coop_map::wanted() && !ping::wanted() {
         return;
     }
     INSTALLED.call_once(|| {

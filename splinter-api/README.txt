@@ -57,6 +57,21 @@ together show what differed. To turn it off, add to SplinterAPI.ini:
   [coop]
   trace=0
 
+In co-op each PC also writes where every character is, about once a second, to
+System\scripts\SplinterAPI-state.log. If the players see different things
+without the session ending, keep both files from that session. To turn it off,
+add to SplinterAPI.ini:
+  [coop]
+  snapshot=0
+
+In co-op the game keeps notes on its last 20 packets, to send again what the
+other player has not received. A player further behind than that, in bad lag,
+used before 1.24.12 to freeze a PC for ever, and the other was told it was disconnected.
+SplinterAPI stops the game from looking past those notes, and logs it. To turn
+this off, add to SplinterAPI.ini:
+  [coop]
+  history_fix=0
+
 Resyncing, from 1.9.0, is off from 1.24.8 because it often failed. It tried to
 keep the session going after the copies stopped agreeing, by having both take the
 host's characters. To try it anyway, add to System\scripts\SplinterAPI.ini on

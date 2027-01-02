@@ -8,7 +8,8 @@
 //!
 //! Its own features that hook anything are the co-op fix (`coop`), co-op
 //! resyncing (`resync`), whistling in co-op (`whistle`) and remote control, each
-//! unless turned off, and the guard against a grab that crashes the game (`grab`).
+//! unless turned off, and the guards against a grab that crashes the game
+//! (`grab`) and a co-op freeze (`history`).
 
 mod automation;
 mod bind;
@@ -20,6 +21,7 @@ mod facing;
 mod draw;
 mod frame;
 mod grab;
+mod history;
 mod hooks;
 mod input;
 mod level;
@@ -31,11 +33,13 @@ mod mission_list;
 mod mouse;
 mod net;
 mod page;
+mod ping;
 mod remote;
 mod resync;
 mod screen;
 mod shared;
 mod sight;
+mod snapshot;
 mod sound_waits;
 mod outro;
 mod textures;
@@ -184,8 +188,14 @@ pub extern "system" fn InitializeASI() {
         }
         let coop = |key, default| files.ini_int("coop", key, default) != 0;
         resync::start(coop("resync", 0), coop("reseed", 1), coop("moves", 1), coop("check_turns", 0), coop("rotation_sync", 1));
+        if coop("history_fix", 1) {
+            history::install();
+        }
         if coop("trace", 1) {
             trace::start();
+        }
+        if coop("snapshot", 1) {
+            snapshot::start();
         }
         if files.ini_int("coop", "whistle", 1) != 0 {
             whistle::install();
