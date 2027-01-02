@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Networking::WinSock::{WSAGetLastError, WSASetLastError, SOCKADDR_IN};
 
-const MAGIC: [u8; 4] = *b"SCG2";
+const MAGIC: [u8; 4] = *b"SCG3";
 /// Frames from one sending to the next.
 const EVERY: u32 = 3;
 /// Readings kept to compare with, about 25 seconds of them.
@@ -127,6 +127,7 @@ pub struct Change {
     pub by: Option<[f32; 3]>,
     pub velocity: Option<[f32; 3]>,
     pub health: Option<i32>,
+    pub gun_up: Option<bool>,
 }
 
 /// How far one guard still is from the host's.
@@ -135,6 +136,7 @@ struct Error {
     place: [f32; 3],
     velocity: [f32; 3],
     health: Option<i32>,
+    gun_up: Option<bool>,
     moving: bool,
 }
 
@@ -213,8 +215,11 @@ impl History {
             let health = (mine.health != theirs.health && theirs.health > 0).then_some(theirs.health);
             let moving = self.errors.get(&theirs.name).is_some_and(|e| e.moving);
             let velocity = std::array::from_fn(|i| theirs.velocity[i] - mine.velocity[i]);
+            // said again in every frame while it is up: this copy's own guard may
+            // not be minded to aim, and would lower it at once
+            let gun_up = (!held && (theirs.gun_up || mine.gun_up)).then_some(theirs.gun_up);
             // the newest word replaces what was left of the one before
-            self.errors.insert(theirs.name, Error { place, velocity, health, moving });
+            self.errors.insert(theirs.name, Error { place, velocity, health, gun_up, moving });
         }
         notes
     }
@@ -225,6 +230,7 @@ impl History {
         for (&name, error) in &mut self.errors {
             let distance = length(error.place);
             let health = error.health.take();
+            let gun_up = error.gun_up;
             let (mut by, mut velocity) = (None, None);
             if distance > SNAP {
                 by = Some(error.place);
@@ -246,7 +252,7 @@ impl History {
             if let Some(by) = by {
                 error.place = std::array::from_fn(|i| error.place[i] - by[i]);
             }
-            if by.is_none() && health.is_none() {
+            if by.is_none() && health.is_none() && gun_up.is_none() {
                 continue;
             }
             // the readings kept are as if it had been so all along
@@ -261,7 +267,7 @@ impl History {
                     guard.health = health;
                 }
             }
-            changes.push(Change { name, by, velocity, health });
+            changes.push(Change { name, by, velocity, health, gun_up });
         }
         changes
     }
@@ -406,7 +412,7 @@ mod tests {
     use super::*;
 
     fn guard(name: u32, x: f32) -> Guard {
-        Guard { name, place: [x, 2.0, 3.0], velocity: [1.0, 0.0, 0.0], health: 75, state: 1, brain: 1, holds: 0, firing: false }
+        Guard { name, place: [x, 2.0, 3.0], velocity: [1.0, 0.0, 0.0], health: 75, state: 1, brain: 1, holds: 0, gun_up: false, firing: false }
     }
 
     #[test]
@@ -434,6 +440,24 @@ mod tests {
         }
         assert!(history.step().is_empty());
         (all, largest)
+    }
+
+    #[test]
+    fn a_gun_the_host_has_up_is_held_up() {
+        let up = Guard { gun_up: true, ..guard(1, 0.0) };
+        let mut history = History::default();
+        history.add(3, vec![guard(1, 0.0)]);
+        history.add(6, vec![guard(1, 0.0)]);
+        history.add(9, vec![up]);
+        history.heard(3, std::slice::from_ref(&up));
+        assert_eq!(history.step()[0].gun_up, Some(true));
+        assert_eq!(history.step()[0].gun_up, Some(true));
+        // the host lowers it again
+        history.heard(9, &[guard(1, 0.0)]);
+        assert_eq!(history.step()[0].gun_up, Some(false));
+        history.add(12, vec![guard(1, 0.0)]);
+        history.heard(12, &[guard(1, 0.0)]);
+        assert!(history.step().is_empty());
     }
 
     #[test]
@@ -512,7 +536,7 @@ mod tests {
         history.add(3, vec![guard(1, 0.0), guard(2, 0.0)]);
         let notes = history.heard(3, &[Guard { health: 20, ..guard(1, 0.0) }, Guard { health: 0, ..guard(2, 0.0) }]);
         assert_eq!(notes, ["guard 00000002 at frame 3 has health 75 here and 0 on the host"]);
-        assert_eq!(history.step(), [Change { name: 1, by: None, velocity: None, health: Some(20) }]);
+        assert_eq!(history.step(), [Change { name: 1, by: None, velocity: None, health: Some(20), gun_up: None }]);
         assert!(history.step().is_empty());
     }
 

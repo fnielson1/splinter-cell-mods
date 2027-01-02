@@ -35,6 +35,7 @@ enum Command {
     World,
     Props(String),
     Nudge(u32, [f32; 3]),
+    Flag(String, String, bool),
     Area(Wanted),
     Light([f32; 3]),
     Down(Key),
@@ -169,6 +170,9 @@ fn parse(line: &str) -> Result<Command, String> {
             let number = |word: &str| word.parse::<f32>().map_err(|_| format!("'{word}' is not a number"));
             let id = id.parse().map_err(|_| format!("'{id}' is not an id"))?;
             Command::Nudge(id, [number(x)?, number(y)?, number(z)?])
+        }
+        ("flag", [name, variable, on @ ("0" | "1")]) => {
+            Command::Flag((*name).into(), (*variable).into(), *on == "1")
         }
         ("desync", [what]) => Command::Desync((*what).into()),
         _ => return Err(format!("unknown command '{line}'")),
@@ -471,6 +475,11 @@ fn run(command: Command, file: &std::fs::File) -> Result<String, String> {
             crate::lock(&NUDGE_WANTED).push((id, place, tell));
             return told.recv_timeout(Duration::from_secs(5)).map_err(|_| "no frame was drawn".to_string())?;
         }
+        Command::Flag(name, variable, on) => {
+            let (tell, told) = sync_channel(1);
+            crate::lock(&FLAG_WANTED).push((name, variable, on, tell));
+            return told.recv_timeout(Duration::from_secs(10)).map_err(|_| "no frame was drawn".to_string())?;
+        }
         Command::Light(point) => return light(point),
         Command::Area(wanted) => return area(wanted),
         Command::Job(goal, ms) => {
@@ -581,6 +590,9 @@ fn props(name: String) -> Answer {
 /// Who waits for someone to be moved in this copy only.
 static NUDGE_WANTED: Mutex<Vec<(u32, [f32; 3], SyncSender<Answer>)>> = Mutex::new(Vec::new());
 
+/// Who waits for a variable to be set.
+static FLAG_WANTED: Mutex<Vec<(String, String, bool, SyncSender<Answer>)>> = Mutex::new(Vec::new());
+
 /// Who waits to be told of the level.
 static WORLD_WANTED: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
 
@@ -593,6 +605,10 @@ extern "system" fn tell_world() {
     for (id, place, told) in std::mem::take(&mut *crate::lock(&NUDGE_WANTED)) {
         let made = unsafe { actors::teleport(id, place) };
         let _ = told.send(Ok(format!("{made}")));
+    }
+    for (name, variable, on, told) in std::mem::take(&mut *crate::lock(&FLAG_WANTED)) {
+        let set = crate::world::World::find().and_then(|world| unsafe { world.set_named(&name, &variable, on) });
+        let _ = told.send(set.map(|()| String::new()));
     }
     for (name, told) in std::mem::take(&mut *crate::lock(&PROPS_WANTED)) {
         let found = crate::world::World::find().and_then(|world| unsafe { world.properties(&name) });
