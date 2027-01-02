@@ -21,6 +21,7 @@ mod facing;
 mod draw;
 mod frame;
 mod grab;
+mod guard_sync;
 mod history;
 mod hooks;
 mod input;
@@ -188,6 +189,9 @@ pub extern "system" fn InitializeASI() {
         }
         let coop = |key, default| files.ini_int("coop", key, default) != 0;
         resync::start(coop("resync", 0), coop("reseed", 1), coop("moves", 1), coop("check_turns", 0), coop("rotation_sync", 1));
+        if coop("guard_sync", 1) {
+            guard_sync::start();
+        }
         if coop("history_fix", 1) {
             history::install();
         }

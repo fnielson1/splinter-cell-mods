@@ -506,6 +506,24 @@ fn ignoring_turns(players: &[Sent]) -> bool {
     !players.is_empty() && players.iter().all(|p| knows(p.1[0]) && (p.1[1] == EARLY_NO_TURNS || p.1[1] == NO_TURNS))
 }
 
+/// Whether both copies keep facing the same in frame `number`, which also says
+/// that moving someone in one copy only does not fail the check.
+pub fn keeps_facing(number: u32) -> bool {
+    lock(&STATE).as_ref().is_some_and(|state| state.facing_from.is_some_and(|from| number >= from) && !state.resync.running())
+}
+
+/// Whether this copy is the host's, which has the lowest station. None while the
+/// other player is not listed.
+///
+/// # Safety
+/// Only on the game's thread, with the game's co-op session.
+pub unsafe fn is_host(session: *mut c_void) -> Option<bool> {
+    let stations: Vec<u32> = frame::values(session, SLOTS[0]).iter().map(|p| p.0).collect();
+    let own = frame::station(session);
+    let lowest = *stations.iter().min()?;
+    stations.iter().any(|&s| s != own).then_some(own == lowest)
+}
+
 /// Whether the random numbers are to be seeded before the check of frame
 /// `number` draws one.
 pub fn seeds_check(number: u32) -> bool {

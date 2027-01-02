@@ -1,7 +1,7 @@
 //! Hooks on Windows' network functions: tells mods who the game talks to and
 //! lets them redirect it.
 
-use crate::{coop_map, hooks, lock, log, ping, Callbacks};
+use crate::{coop_map, guard_sync, hooks, lock, log, ping, Callbacks};
 use splinter_api_sdk::*;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -101,14 +101,17 @@ unsafe fn ask(via: u32, to: *const SOCKADDR) -> (Option<SOCKADDR_IN>, Vec<SOCKAD
 
 /// Tells `coop_map` where the game is really sending.
 unsafe fn partner(s: usize, to: *const SOCKADDR, replace: &Option<SOCKADDR_IN>) {
-    if !coop_map::wanted() {
+    if !coop_map::wanted() && !guard_sync::wanted() {
         return;
     }
-    match replace {
-        Some(target) => coop_map::sent(s, target),
-        None if !to.is_null() && (*to).sa_family == AF_INET => coop_map::sent(s, &*(to as *const SOCKADDR_IN)),
-        None => {}
-    }
+    let target = match replace {
+        Some(target) => target,
+        None if !to.is_null() && (*to).sa_family == AF_INET => &*(to as *const SOCKADDR_IN),
+        None => return,
+    };
+    // each takes it only if it is in use
+    coop_map::sent(s, target);
+    guard_sync::sent(s, target);
 }
 
 /// Sends from a socket of ours without the hooks, so that neither mods nor

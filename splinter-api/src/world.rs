@@ -5,8 +5,10 @@
 //! moved with the engine's own functions, so that it keeps track of where they are.
 
 pub mod actors;
+pub mod guards;
 pub mod natives;
 pub mod objects;
+pub mod props;
 pub mod second;
 
 use crate::coop;
@@ -174,7 +176,7 @@ unsafe fn pointer(at: *const u8, offset: usize) -> *const u8 {
 }
 
 /// The same number for the same name on both copies.
-fn hash(name: &[u8]) -> u32 {
+pub(crate) fn hash(name: &[u8]) -> u32 {
     name.iter().fold(0x811C_9DC5, |h, &b| (h ^ b.to_ascii_lowercase() as u32).wrapping_mul(0x0100_0193))
 }
 

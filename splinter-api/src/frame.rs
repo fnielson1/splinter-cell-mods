@@ -5,7 +5,7 @@
 //! loading. The other four are named for checksums it never takes, so SplinterAPI
 //! sends its own there: `shared` a setting, `resync` a copy of the game's state.
 
-use crate::{coop, coop_map, hooks, log, resync, shared, snapshot, trace, whistle, world};
+use crate::{coop, coop_map, guard_sync, hooks, log, resync, shared, snapshot, trace, whistle, world};
 use splinter_api_sdk::signature;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
@@ -156,6 +156,12 @@ pub unsafe fn values(session: *mut c_void, slot: u32) -> Vec<(u32, u32)> {
     crate::lock(&COLLECTED).take().unwrap_or_default()
 }
 
+/// This copy's player's station.
+pub unsafe fn station(session: *mut c_void) -> u32 {
+    let owned = *session.cast::<u8>().add(PLAYER).cast::<*const u8>();
+    *owned.add(OWNER).cast::<u32>()
+}
+
 /// The running total the check compares.
 pub unsafe fn total(session: *mut c_void) -> *mut u32 {
     session.cast::<u8>().add(TOTAL).cast()
@@ -218,6 +224,7 @@ unsafe extern "thiscall" fn on_compare(session: *mut c_void, slot: u32) -> u8 {
         same = resync::compared(session, frame, same != 0) as u8;
         if same != 0 {
             shared::compared(session, frame);
+            guard_sync::running(session, frame);
         }
     }
     same

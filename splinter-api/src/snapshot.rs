@@ -24,8 +24,9 @@ struct State {
     /// The last frame written.
     written: Option<u32>,
     world: Option<world::World>,
-    /// One of the players, to find the others from.
-    player: Option<usize>,
+    /// One of the players, to find the others from, and where among the game's
+    /// objects.
+    player: Option<(usize, usize)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -69,11 +70,12 @@ pub unsafe fn sent(session: *mut c_void, number: u32) {
         return;
     }
     let Some(world) = state.world.as_mut() else { return };
-    // a player found earlier may be gone: looked for again now and then
-    if due == Due::First || state.player.is_none() || number % (EVERY * 8) == 0 {
-        state.player = world.a_player().map(|p| p as usize);
+    // looking through every object is slow enough to be felt, so it is done only
+    // while the player found earlier is not there
+    if due == Due::First || !state.player.is_some_and(|(at, player)| world.still_there(at, player)) {
+        state.player = world.a_player_at();
     }
-    let Some(player) = state.player else { return };
+    let Some((_, player)) = state.player else { return };
     let mut time = std::mem::zeroed();
     GetLocalTime(&mut time);
     let mut text = String::new();
