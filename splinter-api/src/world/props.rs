@@ -32,6 +32,30 @@ impl World {
             .find(|&o| !o.is_null() && self.text(word(o, NAME)).eq_ignore_ascii_case(name.as_bytes()))
     }
 
+    /// Sets the yes-or-no variable `variable` of the object called `name`, to
+    /// test with. Slow.
+    pub unsafe fn set_named(&self, name: &str, variable: &str, on: bool) -> Result<(), String> {
+        let object = self.named_object(name).ok_or_else(|| format!("nothing is called '{name}'"))?;
+        let mut class = pointer(object, CLASS);
+        while !class.is_null() {
+            let found = Self::items(self.objects).iter().copied().find(|&p| {
+                !p.is_null()
+                    && pointer(p, OUTER) == class
+                    && self.text(word(p, NAME)) == variable.as_bytes()
+                    && self.text(word(pointer(p, CLASS), NAME)) == b"BoolProperty"
+            });
+            if let Some(found) = found {
+                let at = word(found, super::PROPERTY_OFFSET) as usize;
+                let (now, mask) = (word(object, at), word(found, super::BOOL_MASK));
+                let then = if on { now | mask } else { now & !mask };
+                object.cast_mut().add(at).cast::<u32>().write_unaligned(then);
+                return Ok(());
+            }
+            class = pointer(class, SUPER);
+        }
+        Err(format!("'{name}' has no yes-or-no variable '{variable}'"))
+    }
+
     /// A line for each variable of the object called `name`, by the class that
     /// declares it. Slow.
     pub unsafe fn properties(&self, name: &str) -> Result<String, String> {

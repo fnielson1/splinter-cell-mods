@@ -17,8 +17,10 @@ pub struct Guard {
     /// says what they are about, hashed.
     pub state: u32,
     pub brain: u32,
-    /// What they have in hand, and whether it is drawn and raised.
+    /// What they have in hand.
     pub holds: u32,
+    /// Whether their controller has them aim, from which the game raises the gun.
+    pub gun_up: bool,
     pub firing: bool,
 }
 
@@ -26,7 +28,7 @@ impl Guard {
     pub fn words(&self) -> [u32; WORDS] {
         let [x, y, z] = self.place.map(f32::to_bits);
         let [a, b, c] = self.velocity.map(f32::to_bits);
-        [self.name, x, y, z, a, b, c, self.health as u32, self.state, self.holds, self.firing as u32, self.brain]
+        [self.name, x, y, z, a, b, c, self.health as u32, self.state, self.holds, self.firing as u32 | (self.gun_up as u32) << 1, self.brain]
     }
 
     pub fn read(words: &[u32]) -> Guard {
@@ -37,7 +39,8 @@ impl Guard {
             health: words[7] as i32,
             state: words[8],
             holds: words[9],
-            firing: words[10] != 0,
+            firing: words[10] & 1 != 0,
+            gun_up: words[10] & 2 != 0,
             brain: words[11],
         }
     }
@@ -87,8 +90,8 @@ impl World {
                     state: hash(self.state_name(pawn).as_bytes()),
                     brain: hash(self.state_name(controller).as_bytes()),
                     holds: self.hashed(self.reference(pawn, "HandItem"))
-                        ^ u32::from(self.get::<u8>(pawn, "m_currentHand").unwrap_or_default())
-                        ^ u32::from(self.flag(pawn, "bGunUp")) << 8,
+                        ^ u32::from(self.get::<u8>(pawn, "m_currentHand").unwrap_or_default()),
+                    gun_up: self.flag(controller, "bFocusWithGun"),
                     firing: self.flag(controller, "bFiring"),
                 }
             })
@@ -114,6 +117,11 @@ impl World {
             }
             if let (Some(health), Some(at)) = (change.health, self.variable(pawn, "Health")) {
                 pointer_to::<i32>(pawn, at).write_unaligned(health);
+            }
+            if let Some(up) = change.gun_up {
+                // the pawn's own `bGunUp` is worked out from this again and again
+                let controller = self.reference(pawn, "Controller").cast_mut();
+                self.set_flag(controller, "bFocusWithGun", up);
             }
         }
     }

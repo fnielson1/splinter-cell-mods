@@ -703,6 +703,14 @@ impl World {
         self.field(object, name).is_some_and(|(at, mask)| word(object, at) & mask != 0)
     }
 
+    pub(super) unsafe fn set_flag(&self, object: *mut u8, name: &'static str, on: bool) {
+        if let Some((at, mask)) = self.field(object, name) {
+            let now = word(object, at);
+            let then = if on { now | mask } else { now & !mask };
+            object.add(at).cast::<u32>().write_unaligned(then);
+        }
+    }
+
     pub(super) unsafe fn reference(&self, object: *const u8, name: &'static str) -> *const u8 {
         self.get::<usize>(object, name).unwrap_or(0) as *const u8
     }
