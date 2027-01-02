@@ -18,6 +18,9 @@ use splinter_api_sdk::{load, Files, SplinterApi};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, Once, OnceLock};
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_F11};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 static FILES: OnceLock<Files> = OnceLock::new();
 static API: OnceLock<SplinterApi> = OnceLock::new();
@@ -64,8 +67,30 @@ extern "system" fn invulnerability_changed(checked: u8) {
     log(if on { "invulnerability on" } else { "invulnerability off" });
 }
 
+/// Whether F11 was down in the last frame.
+static TOGGLE_DOWN: AtomicBool = AtomicBool::new(false);
+
+/// Whether the game is the program being typed into.
+fn focused() -> bool {
+    let mut owner = 0;
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut owner);
+        owner == GetCurrentProcessId()
+    }
+}
+
+/// F11 ticks and unticks the INVULNERABILITY box, once for each press.
+fn shortcut() {
+    let down = unsafe { GetAsyncKeyState(VK_F11 as i32) } < 0;
+    if down && !TOGGLE_DOWN.swap(down, Relaxed) && focused() {
+        invulnerability_changed(!INVULNERABLE.load(Relaxed) as u8);
+    }
+    TOGGLE_DOWN.store(down, Relaxed);
+}
+
 /// Runs once per frame on the game's own thread, so the objects hold still.
 extern "system" fn frame() {
+    shortcut();
     // co-op is left to `shared_frame`: each copy draws frames at its own times
     if !API.get().is_some_and(|api| api.in_coop()) {
         apply(INVISIBLE.load(Relaxed), None);
